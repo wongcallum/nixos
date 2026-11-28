@@ -43,6 +43,25 @@ in
       time.timeZone = lib.mkForce null;
       services.automatic-timezoned.enable = true;
 
+      # BeaconDB falls back to IP geolocation, which a Tailscale exit node skews.
+      systemd.services.geoclue-bypass-exit-node = {
+        wantedBy = [ "multi-user.target" ];
+        before = [ "geoclue.service" ];
+        path = [ pkgs.iproute2 ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+        };
+        script = ''
+          uid=$(id -u geoclue)
+          for f in -4 -6; do
+            ip "$f" rule del pref 5200 2>/dev/null || true
+            ip "$f" rule add pref 5200 uidrange "$uid-$uid" lookup main
+          done
+        '';
+        preStop = "ip -4 rule del pref 5200 || true; ip -6 rule del pref 5200 || true";
+      };
+
       environment.sessionVariables = {
         LIBVA_DRIVER_NAME = "iHD";
 
