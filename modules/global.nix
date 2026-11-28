@@ -120,6 +120,8 @@ in
 
         gallery = lib.mkEnableOption "Gallery";
 
+        trek = lib.mkEnableOption "TREK";
+
         immich = lib.mkEnableOption "Immich";
       };
     };

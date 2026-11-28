@@ -21,6 +21,7 @@ in
       "vm-gpu"
       "vm-gallery"
       "vm-thsconline"
+      "vm-trek"
     ];
 
     flake.checks.${system} = lib.genAttrs config.flake.ciHosts (

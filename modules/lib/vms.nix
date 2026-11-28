@@ -30,6 +30,12 @@
         guestAddr = "10.0.0.4";
         mac = "02:00:00:00:00:03";
       };
+      vm-trek = {
+        runner = "microvm";
+        hostAddr = "10.0.0.1";
+        guestAddr = "10.0.0.6";
+        mac = "02:00:00:00:00:05";
+      };
       vm-gpu = {
         runner = "qemu";
         hostAddr = "10.0.1.1";
