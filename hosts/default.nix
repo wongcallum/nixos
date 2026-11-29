@@ -94,6 +94,8 @@ in
           user = "root";
           sshUser = "callum";
           interactiveSudo = !(hostConfiguration.config.modules.users.callum.lockPassword or false);
+          # liz restarts its VMs during activation, which outlasts the 30s default.
+          confirmTimeout = 180;
           path = (deployLibFor hostConfiguration.pkgs.stdenv.hostPlatform.system).activate.nixos hostConfiguration;
         };
       }) machines;
