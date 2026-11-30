@@ -15,6 +15,12 @@ let
 in
 {
   flake.workarounds = {
+    brscan4-sane-backend-names = {
+      upstream = "not filed; nixpkgs PR 582714 made hardware.sane.extraBackends require passthru.saneBackendNames but missed brscan4";
+      done = "nixpkgs' brscan4 sets passthru.saneBackendNames";
+      fixed = (pkgsFor "acid").brscan4 ? saneBackendNames;
+    };
+
     cadvisor-overlay = {
       upstream = "https://github.com/NixOS/nixpkgs/pull/520137";
       done = "liz's and salt's nixpkgs ship cadvisor >= 0.57.0 (liz is on stable, so it may need a backport)";
@@ -70,16 +76,10 @@ in
       );
     };
 
-    nix-secrets-restart-units = {
-      upstream = "not filed; https://github.com/unnamed-systems/nix-secrets has no equivalent of sops-nix's restartUnits";
-      done = "nix-secrets can restart or reload units when a secret changes";
-      cleanup = "move each secret's restartUnits to the upstream option";
-    };
-
     nix-secrets-readonly-storage = {
       upstream = "not filed; https://github.com/unnamed-systems/nix-secrets checks for secrets by reading storage at eval time, which fails under `nix flake check --no-build` once the filtered copy is garbage-collected";
       done = "nix-secrets' missingSecrets check no longer reads files under storage at eval time";
-      cleanup = "drop checks.missingSecrets.enable and the replacement assertions, but keep encFile reading inputs.secrets for nix-secrets-restart-units";
+      cleanup = "drop checks.missingSecrets.enable and the replacement assertions";
     };
 
     nixbot-eval-options = {

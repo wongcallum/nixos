@@ -20,7 +20,6 @@ in
       # workaround: nix-secrets-readonly-storage
       encFile = secret: "${inputs.secrets}/${secret.name}.enc";
       enabled = lib.filterAttrs (_: s: s.enable) cfg.secrets;
-      restarts = lib.filterAttrs (_: s: s.restartUnits != [ ]) enabled;
       # Every host gets the same recipients for a secret, so rekeying from any host's config agrees.
       usedBy =
         name:
@@ -37,13 +36,6 @@ in
           lib.types.submodule (
             { config, ... }:
             {
-              # workaround: nix-secrets-restart-units
-              options.restartUnits = lib.mkOption {
-                type = lib.types.listOf lib.types.str;
-                default = [ ];
-                description = "Units to restart when the secret's encrypted file changes.";
-              };
-
               config.recipients = usedBy config.name;
             }
           )
@@ -85,28 +77,6 @@ in
             ];
           };
           defaultRecipients = [ "callum" ];
-        };
-
-        # workaround: nix-secrets-restart-units
-        system.activationScripts.nixSecretsRestartUnits = lib.mkIf (restarts != { }) {
-          deps = [ "nixSecretsActivate" ];
-          supportsDryActivation = false;
-          text = ''
-            mkdir -p /run/nix-secrets-restart
-            ${lib.concatMapStrings (
-              s:
-              let
-                stamp = "/run/nix-secrets-restart/${builtins.hashString "sha256" s.name}";
-                hash = if builtins.pathExists (encFile s) then builtins.hashFile "sha256" (encFile s) else "";
-              in
-              ''
-                if [ -e ${stamp} ] && [ "$(cat ${stamp})" != ${hash} ]; then
-                  printf '%s\n' ${lib.escapeShellArgs s.restartUnits} >> /run/nixos/activation-restart-list
-                fi
-                echo ${hash} > ${stamp}
-              ''
-            ) (lib.attrValues restarts)}
-          '';
         };
       };
     };
