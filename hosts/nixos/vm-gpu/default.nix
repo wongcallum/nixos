@@ -129,7 +129,7 @@ in
 
             systemPackages = [
               pkgs.ffmpeg-full
-              pkgs.nvtopPackages.nvidia
+              pkgs.nvtop
             ];
           };
 
