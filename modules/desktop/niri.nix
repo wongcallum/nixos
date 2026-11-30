@@ -34,6 +34,9 @@
         img2pdf
         (tesseract.override { enableLanguages = [ "eng" ]; })
         zbar
+
+        # for dms-plugins unreadMail (scripts/check-mail.nu)
+        nushell
       ];
     };
 }
