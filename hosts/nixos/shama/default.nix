@@ -76,6 +76,10 @@ in
 
       boot = {
         kernelPackages = pkgs.linuxPackages_cachyos;
+        kernelParams = [
+          "i915.force_probe=!7d51"
+          "xe.force_probe=7d51"
+        ];
         kernelModules = [
           "kvm-intel"
           "uinput"
@@ -111,6 +115,7 @@ in
           extraPackages = with pkgs; [
             intel-media-driver
             vpl-gpu-rt
+            intel-compute-runtime
           ];
         };
       };
