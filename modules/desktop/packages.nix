@@ -37,6 +37,7 @@
       kdePackages.ffmpegthumbs
 
       equibop
+      sunbird
       feishin
       faugus-launcher
     ];
