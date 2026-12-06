@@ -11,7 +11,7 @@
   discord-phoenix,
 }:
 let
-  rev = "cf53563922538caeeefd11da2dbd369544777afb";
+  rev = "3cfdcce0b4afc4b8387e970e931abf128b2f3a6f";
 
   sunhook = fetchFromGitHub {
     owner = "sunbird-tools";
@@ -22,14 +22,17 @@ let
 
   loader = rustPlatform.buildRustPackage {
     pname = "sunbird-loader";
-    version = "0.6.9-unstable-2026-12-05";
+    version = "0.6.9-unstable-2026-12-06";
 
     src = fetchFromGitHub {
       owner = "sunbird-tools";
       repo = "sunbird";
       inherit rev;
-      hash = "sha256-pjvyt/WKvKBd+QVpg8XZuOwMwxXbCNUOeK+47/y3AHg=";
+      hash = "sha256-HLG81bk3RIzxVRguokg5QDn++kDsyjFbeu/NHGLLuy4=";
     };
+
+    # workaround: sunbird-window-background
+    patches = [ ./window-background.patch ];
 
     cargoLock = {
       lockFile = ./Cargo.lock;
@@ -40,7 +43,7 @@ let
     postPatch = ''
       substituteInPlace crates/runtime/build.rs \
         --replace-fail '.unwrap_or_else(|| "0".to_owned())' \
-          '.unwrap_or_else(|| "2026.12.05.0029-${builtins.substring 0 7 rev}".to_owned())'
+          '.unwrap_or_else(|| "2026.12.06.0039-${builtins.substring 0 7 rev}".to_owned())'
     '';
 
     # sunhook-sys' build script reads the C sources beside its vendored crate.

@@ -1,0 +1,705 @@
+From 8be865c5518b2d226cc7633df4430d966c694ed8 Mon Sep 17 00:00:00 2001
+From: Callum Wong <mail@callumwong.com>
+Date: Sun, 6 Dec 2026 09:37:31 +0800
+Subject: [PATCH] desktop: add --window-background for transparent Wayland
+ windows
+
+Discord opens its windows opaque, so translucent theme colors never show
+the desktop behind them. A theme's --window-background: transparent or
+blurred now sets GPUI's background appearance through update_window on
+Linux Wayland.
+---
+ crates/runtime-desktop/src/lib.rs             |   3 +
+ crates/runtime-desktop/src/mana_theme.rs      |   2 +
+ .../runtime-desktop/src/window_background.rs  | 200 ++++++++++++++++++
+ crates/runtime/phoenix.d.ts                   |   4 +-
+ crates/sigs/src/locate.rs                     |  14 ++
+ crates/sigs/src/locate/window_background.rs   | 124 +++++++++++
+ crates/themes/src/aliases.rs                  |   2 +-
+ crates/themes/src/lib.rs                      |   1 +
+ crates/themes/src/manifest.rs                 |  36 ++--
+ crates/themes/src/spec.rs                     |  56 ++++-
+ crates/themes/src/store.rs                    |  31 +++
+ 11 files changed, 447 insertions(+), 26 deletions(-)
+ create mode 100644 crates/runtime-desktop/src/window_background.rs
+ create mode 100644 crates/sigs/src/locate/window_background.rs
+
+diff --git a/crates/runtime-desktop/src/lib.rs b/crates/runtime-desktop/src/lib.rs
+index d44e404..e4fa95d 100644
+--- a/crates/runtime-desktop/src/lib.rs
++++ b/crates/runtime-desktop/src/lib.rs
+@@ -73,6 +73,7 @@ mod toolbar;
+ mod user_panel;
+ mod views;
+ #[cfg(target_os = "linux")] mod wheel;
++#[cfg(target_os = "linux")] mod window_background;
+ 
+ use std::{
+    collections::HashMap,
+@@ -415,6 +416,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
+    feature("gpui_font", || gpui_font::install(&image, &ix));
+    feature("mana_theme", || mana_theme::install(&image, &ix));
+    feature("gpui_theme", || gpui_theme::install(&image, &ix));
++   #[cfg(target_os = "linux")]
++   feature("window_background", || window_background::install(&image, &ix));
+    feature("os_redraw", || Os::install(&image, &ix));
+    #[cfg(target_os = "linux")]
+    feature("shortcuts", shortcuts::linux::install);
+diff --git a/crates/runtime-desktop/src/mana_theme.rs b/crates/runtime-desktop/src/mana_theme.rs
+index 5fa7470..262a740 100644
+--- a/crates/runtime-desktop/src/mana_theme.rs
++++ b/crates/runtime-desktop/src/mana_theme.rs
+@@ -891,6 +891,8 @@ fn sync_radius_scale_for_state(state: &ThemeState, cached: Option<&CachedSpec>)
+       .map_or(state.active_mode, |base| base.base_mode);
+    let scale = cached.and_then(|c| c.for_mode(base_mode).radius_scale);
+    let _ = sync_radius_scale(scale);
++   #[cfg(target_os = "linux")]
++   crate::window_background::set(cached.and_then(|c| c.for_mode(base_mode).window_background));
+ }
+ 
+ /// Lock-free active `--radius-scale` multiplier, or `None` when unset.
+diff --git a/crates/runtime-desktop/src/window_background.rs b/crates/runtime-desktop/src/window_background.rs
+new file mode 100644
+index 0000000..fdbfee0
+--- /dev/null
++++ b/crates/runtime-desktop/src/window_background.rs
+@@ -0,0 +1,200 @@
++//! A theme's `--window-background` on Linux Wayland windows
++//! ([`phoenix_sigs::locate::window_background`]).
++//!
++//! Discord opens its windows `Opaque`, so the compositor never draws what is
++//! behind them, even where a theme's colors are translucent. The detour on
++//! `update_window` sets the window's `background_appearance` to the theme's
++//! before GPUI reads it, which switches the renderer's alpha mode, drops the
++//! opaque region and, for `blurred`, asks the compositor for a blur.
++//! `update_window` runs when a window opens and on every configure, so a
++//! theme change shows on the window's next resize or focus change.
++
++use std::sync::{
++   Mutex,
++   OnceLock,
++   PoisonError,
++   atomic::{
++      AtomicU8,
++      Ordering,
++   },
++};
++
++use phoenix_hook::image::Image;
++use phoenix_sigs::locate::window_background;
++use phoenix_themes::WindowBackground;
++
++/// `update_window(&mut WaylandWindowState, &BorrowRefMut)`.
++type UpdateFn = unsafe extern "C" fn(*mut u8, *mut u8);
++
++const UNSET: u8 = u8::MAX;
++const OPAQUE: u8 = WindowBackground::Opaque as u8;
++/// GPUI's `WindowBackgroundAppearance` has five variants; anything else
++/// means the field is not what the locator decoded.
++const VARIANTS: u8 = 5;
++
++struct Hooked {
++   orig:  UpdateFn,
++   field: usize,
++}
++
++/// A window the detour changed: its field's address, what the detour wrote,
++/// and what Discord had there.
++struct Forced {
++   at:       usize,
++   wrote:    u8,
++   replaced: u8,
++}
++
++static HOOKED: OnceLock<Hooked> = OnceLock::new();
++static WANTED: AtomicU8 = AtomicU8::new(UNSET);
++static FORCED: Mutex<Vec<Forced>> = Mutex::new(Vec::new());
++
++/// Sets the active theme's `--window-background`, `None` when it sets none.
++pub fn set(wanted: Option<WindowBackground>) {
++   WANTED.store(
++      wanted.map_or(UNSET, |wanted| wanted as u8),
++      Ordering::Relaxed,
++   );
++}
++
++/// Hooks `update_window` from [`crate::prepare`], before Discord opens a
++/// window.
++pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
++   let found = match crate::located::get("window_background::window_background", || {
++      window_background::window_background(ix)
++   }) {
++      Ok(found) => found,
++      Err(err) => {
++         log::warn!("window background: {err}, windows stay opaque");
++         return;
++      },
++   };
++   // SAFETY: runs before Discord's threads, and `detour` has
++   // `update_window`'s ABI.
++   match unsafe { image.hook_entry(found.update, detour as *const () as usize) } {
++      Ok(trampoline) => {
++         // SAFETY: `trampoline` runs `update_window`'s displaced prologue.
++         let orig = unsafe { std::mem::transmute::<usize, UpdateFn>(trampoline) };
++         let _ = HOOKED.set(Hooked {
++            orig,
++            field: found.field,
++         });
++         log::info!(
++            "window background: hooked update_window @ {:#x} (field +{:#x})",
++            found.update,
++            found.field
++         );
++      },
++      Err(err) => log::warn!("window background: hooking update_window: {err}"),
++   }
++}
++
++unsafe extern "C" fn detour(state: *mut u8, borrow: *mut u8) {
++   let Some(hooked) = HOOKED.get() else {
++      return;
++   };
++   let field = state.wrapping_add(hooked.field);
++   // A panic must not unwind into Discord.
++   let _ = std::panic::catch_unwind(|| {
++      // SAFETY: `state` is the `&mut WaylandWindowState` `update_window`
++      // borrows, and `field` its one-byte `background_appearance`.
++      unsafe { apply(field) };
++   });
++   // SAFETY: forwarding `update_window`'s arguments.
++   unsafe { (hooked.orig)(state, borrow) };
++}
++
++/// Writes the wanted appearance into an `Opaque` window's field, and puts
++/// back Discord's once the theme no longer wants one.
++///
++/// # Safety
++///
++/// `field` must be a live, exclusively borrowed `background_appearance`.
++unsafe fn apply(field: *mut u8) {
++   // SAFETY: forwarded from the caller.
++   let current = unsafe { field.read() };
++   if current >= VARIANTS {
++      return;
++   }
++   let write = next(
++      &mut FORCED.lock().unwrap_or_else(PoisonError::into_inner),
++      field as usize,
++      current,
++      WANTED.load(Ordering::Relaxed),
++   );
++   if let Some(write) = write {
++      // SAFETY: forwarded from the caller.
++      unsafe { field.write(write) };
++   }
++}
++
++/// What to write into the field at `at`, which holds `current`, for the
++/// theme's `wanted` appearance.
++fn next(forced: &mut Vec<Forced>, at: usize, current: u8, wanted: u8) -> Option<u8> {
++   let mut entry = forced.iter().position(|forced| forced.at == at);
++   // Discord set the field since (or the address is a new window's), so it
++   // is Discord's again.
++   if let Some(index) = entry
++      && forced[index].wrote != current
++   {
++      forced.swap_remove(index);
++      entry = None;
++   }
++   match (entry, wanted) {
++      (Some(index), UNSET | OPAQUE) => Some(forced.swap_remove(index).replaced),
++      (Some(index), wanted) => {
++         forced[index].wrote = wanted;
++         Some(wanted)
++      },
++      (None, UNSET | OPAQUE) => None,
++      (None, wanted) if current == OPAQUE => {
++         forced.push(Forced {
++            at,
++            wrote: wanted,
++            replaced: current,
++         });
++         Some(wanted)
++      },
++      (None, _) => None,
++   }
++}
++
++#[cfg(test)]
++mod tests {
++   use super::{
++      OPAQUE,
++      UNSET,
++      next,
++   };
++
++   const TRANSPARENT: u8 = 1;
++   const BLURRED: u8 = 2;
++
++   #[test]
++   fn forces_opaque_windows_and_restores_them() {
++      let mut forced = Vec::new();
++      assert_eq!(next(&mut forced, 0x10, OPAQUE, UNSET), None);
++      assert_eq!(
++         next(&mut forced, 0x10, OPAQUE, TRANSPARENT),
++         Some(TRANSPARENT)
++      );
++      assert_eq!(
++         next(&mut forced, 0x10, TRANSPARENT, TRANSPARENT),
++         Some(TRANSPARENT)
++      );
++      assert_eq!(next(&mut forced, 0x10, TRANSPARENT, BLURRED), Some(BLURRED));
++      assert_eq!(next(&mut forced, 0x10, BLURRED, UNSET), Some(OPAQUE));
++      assert!(forced.is_empty());
++   }
++
++   #[test]
++   fn leaves_discords_own_appearance_alone() {
++      let mut forced = Vec::new();
++      // A window Discord made transparent itself.
++      assert_eq!(next(&mut forced, 0x10, TRANSPARENT, BLURRED), None);
++      assert_eq!(next(&mut forced, 0x20, OPAQUE, BLURRED), Some(BLURRED));
++      // Discord set the field after the detour did, so it keeps its value.
++      assert_eq!(next(&mut forced, 0x20, TRANSPARENT, UNSET), None);
++      assert!(forced.is_empty());
++   }
++}
+diff --git a/crates/runtime/phoenix.d.ts b/crates/runtime/phoenix.d.ts
+index 93cebe1..760962e 100644
+--- a/crates/runtime/phoenix.d.ts
++++ b/crates/runtime/phoenix.d.ts
+@@ -1104,7 +1104,9 @@ declare namespace Phoenix {
+   /// A theme sets `--bg-primary`, `--bg-secondary`, `--bg-tertiary`, `--bg-elevated`,
+   /// `--accent-color`, `--text-normal`, `--text-muted`, `--ui-border-color`, and `--radius-scale`
+   /// in a `.theme.css` or `.theme.json` file. Unloading the plugin that applied one brings back
+-  /// Discord's colors.
++  /// Discord's colors. On Linux Wayland, `--window-background: transparent` (or `blurred`) lets
++  /// the compositor show what is behind the window through translucent colors, from the window's
++  /// next resize or focus change.
+   interface Themes {
+     /// Whether this Discord build's renderer could be themed.
+     supported(): boolean;
+diff --git a/crates/sigs/src/locate.rs b/crates/sigs/src/locate.rs
+index 41ccc24..001bcca 100644
+--- a/crates/sigs/src/locate.rs
++++ b/crates/sigs/src/locate.rs
+@@ -86,6 +86,8 @@ pub mod video;
+ pub mod views;
+ #[cfg(desktop_locators)]
+ pub mod wheel;
++#[cfg(desktop_locators)]
++pub mod window_background;
+ 
+ #[cfg(desktop_locators)]
+ pub mod gpui;
+@@ -799,6 +801,18 @@ pub const LOCATORS: &[Locator] = &[
+       },
+    },
+    #[cfg(desktop_locators)]
++   Locator {
++      name:     "window background",
++      families: DESKTOP,
++      run:      |ix| {
++         if ix.image.format == phoenix_hook::image::Format::Elf {
++            window_background::window_background(ix).map(|found| format!("{found:x?}"))
++         } else {
++            Ok(window_background::LINUX_ONLY.to_owned())
++         }
++      },
++   },
++   #[cfg(desktop_locators)]
+    Locator {
+       name:     "mouse move",
+       families: DESKTOP,
+diff --git a/crates/sigs/src/locate/window_background.rs b/crates/sigs/src/locate/window_background.rs
+new file mode 100644
+index 0000000..9328f16
+--- /dev/null
++++ b/crates/sigs/src/locate/window_background.rs
+@@ -0,0 +1,124 @@
++//! The Linux Wayland window's `update_window` and the offset of its
++//! `background_appearance` field, which `--window-background` sets so the
++//! compositor shows what is behind the window.
++//!
++//! GPUI only makes a server-decorated Wayland window transparent once its
++//! `background_appearance` leaves `Opaque`: `update_window` then switches the
++//! renderer to a premultiplied alpha mode and drops the opaque region.
++//! `WaylandWindow::set_background_appearance(&self, appearance)` borrows the
++//! state's `RefCell`, stores `appearance` in the field, and calls
++//! `update_window(&mut state, borrow)`, so the store gives the field's offset
++//! and the call gives `update_window`.
++
++use phoenix_hook::image::Format;
++
++use crate::{
++   Found,
++   index::{
++      Index,
++      Op,
++      Reg,
++      Step,
++      Value,
++   },
++};
++
++pub const LINUX_ONLY: &str = "Linux only";
++
++const SOURCE: &str = "linux/wayland/window.rs";
++
++/// GPUI's `WindowBackgroundAppearance::Blurred`, which `update_window` tests
++/// the field against to pick a blur protocol.
++const BLURRED: u64 = 2;
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
++pub struct WindowBackground {
++   /// `update_window(&mut WaylandWindowState, &BorrowRefMut)`.
++   pub update: usize,
++   /// Byte offset of `background_appearance: u8` in `WaylandWindowState`.
++   pub field:  usize,
++}
++
++pub fn window_background(ix: &Index<'_>) -> Found<WindowBackground> {
++   if ix.image.format != Format::Elf {
++      return Err(LINUX_ONLY.to_owned());
++   }
++   let first = ix.isa.arg(0).ok_or("no first argument register")?;
++   let appearance = ix.isa.arg(1).ok_or("no second argument register")?;
++   let mut found = ix
++      .source(SOURCE)
++      .into_iter()
++      .filter_map(|func| setter(&func.steps(), first, appearance))
++      .filter(|&found| tests_blurred(ix, found))
++      .collect::<Vec<_>>();
++   found.sort_unstable_by_key(|found| (found.update, found.field));
++   found.dedup();
++   crate::one("WaylandWindow::set_background_appearance", &found)
++}
++
++/// Decodes `set_background_appearance`: a one-byte store of the untouched
++/// `appearance` argument into `[state + at]`, then a call with `&mut state`
++/// (`state + value`) as its first argument.
++fn setter(steps: &[Step], first: Reg, appearance: Reg) -> Option<WindowBackground> {
++   let mut held = true;
++   let mut store = None;
++   for (index, step) in steps.iter().enumerate() {
++      if let Op::Store {
++         value: Value::Reg(reg),
++         base,
++         offset,
++         size: 1,
++      } = step.op
++         && held
++         && reg == appearance
++      {
++         store = Some((index, base, offset));
++         break;
++      }
++      held &= step.writes & 1 << appearance == 0;
++      if matches!(step.op, Op::Call(_)) {
++         return None;
++      }
++   }
++   let (at, base, offset) = store?;
++   let call = steps[at..]
++      .iter()
++      .position(|step| matches!(step.op, Op::Call(_)))?
++      + at;
++   let Op::Call(update) = steps[call].op else {
++      return None;
++   };
++   let value = steps[..call].iter().rev().find_map(|step| {
++      match step.op {
++         Op::Offset {
++            reg,
++            base: from,
++            offset,
++         } if reg == first && from == base => Some(offset),
++         _ => None,
++      }
++   })?;
++   let field = usize::try_from(offset.checked_sub(value)?).ok()?;
++   Some(WindowBackground { update, field })
++}
++
++/// `update_window` compares the field with `Blurred` in place.
++fn tests_blurred(ix: &Index<'_>, found: WindowBackground) -> bool {
++   let Ok(update) = ix.func(found.update) else {
++      return false;
++   };
++   let Ok(field) = isize::try_from(found.field) else {
++      return false;
++   };
++   update.steps().iter().any(|step| {
++      matches!(
++         step.op,
++         Op::CmpMem {
++            offset,
++            size: 1,
++            value: BLURRED,
++            ..
++         } if offset == field
++      )
++   })
++}
+diff --git a/crates/themes/src/aliases.rs b/crates/themes/src/aliases.rs
+index 2621972..df42167 100644
+--- a/crates/themes/src/aliases.rs
++++ b/crates/themes/src/aliases.rs
+@@ -13,7 +13,7 @@ use crate::{
+ 
+ /// Non-color control variables that must never be passed as Mana color tokens.
+ pub(crate) fn is_control_var(name: &str) -> bool {
+-   name == "--radius-scale"
++   matches!(name, "--radius-scale" | "--window-background")
+ }
+ 
+ /// High-level shorthand aliases that expand to semantic families rather than
+diff --git a/crates/themes/src/lib.rs b/crates/themes/src/lib.rs
+index 5f6d5ab..6c428da 100644
+--- a/crates/themes/src/lib.rs
++++ b/crates/themes/src/lib.rs
+@@ -23,6 +23,7 @@ pub use manifest::ThemeManifest;
+ pub use spec::{
+    ResolvedPalette,
+    ThemeSpec,
++   WindowBackground,
+ };
+ pub use store::{
+    InstalledTheme,
+diff --git a/crates/themes/src/manifest.rs b/crates/themes/src/manifest.rs
+index 336447e..313c47b 100644
+--- a/crates/themes/src/manifest.rs
++++ b/crates/themes/src/manifest.rs
+@@ -12,34 +12,39 @@ use crate::{
+       ThemeMeta,
+       ThemeMode,
+    },
+-   spec::ThemeSpec,
++   spec::{
++      ThemeSpec,
++      WindowBackground,
++   },
+ };
+ 
+ /// JSON representation of a Sunbird theme (`.theme.json`).
+ #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+ pub struct ThemeManifest {
+    #[serde(default)]
+-   pub name:         String,
++   pub name:              String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+-   pub description:  Option<String>,
++   pub description:       Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+-   pub author:       Option<String>,
++   pub author:            Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+-   pub version:      Option<String>,
++   pub version:           Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+-   pub source:       Option<String>,
++   pub source:            Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+-   pub mode:         Option<ThemeMode>,
++   pub mode:              Option<ThemeMode>,
+    /// Base variables applied in both dark and light modes (with or without
+    /// leading `--`).
+    #[serde(default)]
+-   pub tokens:       BTreeMap<String, String>,
++   pub tokens:            BTreeMap<String, String>,
+    #[serde(default)]
+-   pub dark_tokens:  BTreeMap<String, String>,
++   pub dark_tokens:       BTreeMap<String, String>,
+    #[serde(default)]
+-   pub light_tokens: BTreeMap<String, String>,
++   pub light_tokens:      BTreeMap<String, String>,
++   #[serde(default, skip_serializing_if = "Option::is_none")]
++   pub radius_scale:      Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+-   pub radius_scale: Option<f32>,
++   pub window_background: Option<WindowBackground>,
+ }
+ 
+ fn normalize_map(input: BTreeMap<String, String>) -> BTreeMap<String, String> {
+@@ -68,10 +73,11 @@ impl From<ThemeManifest> for ThemeSpec {
+             source:      manifest.source,
+             mode:        manifest.mode,
+          },
+-         root:         normalize_map(manifest.tokens),
+-         dark:         normalize_map(manifest.dark_tokens),
+-         light:        normalize_map(manifest.light_tokens),
+-         radius_scale: manifest.radius_scale.filter(|v| (0.0..=2.5).contains(v)),
++         root:              normalize_map(manifest.tokens),
++         dark:              normalize_map(manifest.dark_tokens),
++         light:             normalize_map(manifest.light_tokens),
++         radius_scale:      manifest.radius_scale.filter(|v| (0.0..=2.5).contains(v)),
++         window_background: manifest.window_background,
+       }
+    }
+ }
+diff --git a/crates/themes/src/spec.rs b/crates/themes/src/spec.rs
+index 9d0ea6b..28aae6f 100644
+--- a/crates/themes/src/spec.rs
++++ b/crates/themes/src/spec.rs
+@@ -21,26 +21,52 @@ use crate::{
+ /// current dark/light mode.
+ #[derive(Clone, Debug, Default, PartialEq)]
+ pub struct ThemeSpec {
+-   pub meta:         ThemeMeta,
+-   pub root:         BTreeMap<String, String>,
+-   pub dark:         BTreeMap<String, String>,
+-   pub light:        BTreeMap<String, String>,
+-   pub radius_scale: Option<f32>,
++   pub meta:              ThemeMeta,
++   pub root:              BTreeMap<String, String>,
++   pub dark:              BTreeMap<String, String>,
++   pub light:             BTreeMap<String, String>,
++   pub radius_scale:      Option<f32>,
++   pub window_background: Option<WindowBackground>,
++}
++
++/// What shows through the window where a theme's colors are translucent,
++/// from `--window-background`. Discriminants match GPUI's
++/// `WindowBackgroundAppearance`.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
++#[serde(rename_all = "lowercase")]
++#[repr(u8)]
++pub enum WindowBackground {
++   Opaque      = 0,
++   Transparent = 1,
++   Blurred     = 2,
++}
++
++impl WindowBackground {
++   #[must_use]
++   pub fn parse(raw: &str) -> Option<Self> {
++      match raw.trim().to_ascii_lowercase().as_str() {
++         "opaque" => Some(Self::Opaque),
++         "transparent" => Some(Self::Transparent),
++         "blurred" | "blur" => Some(Self::Blurred),
++         _ => None,
++      }
++   }
+ }
+ 
+ /// Fully resolved token table and controls for a concrete [`ThemeMode`].
+ #[derive(Clone, Debug, PartialEq)]
+ pub struct ResolvedPalette {
+-   pub mode:         ThemeMode,
+-   pub tokens:       BTreeMap<String, Color>,
+-   pub radius_scale: Option<f32>,
++   pub mode:              ThemeMode,
++   pub tokens:            BTreeMap<String, Color>,
++   pub radius_scale:      Option<f32>,
++   pub window_background: Option<WindowBackground>,
+ }
+ 
+ impl ResolvedPalette {
+    #[must_use]
+    #[allow(clippy::missing_const_for_fn)] // BTreeMap::is_empty is not const on stable
+    pub fn is_active(&self) -> bool {
+-      !self.tokens.is_empty() || self.radius_scale.is_some()
++      !self.tokens.is_empty() || self.radius_scale.is_some() || self.window_background.is_some()
+    }
+ }
+ 
+@@ -54,18 +80,24 @@ fn extract_radius_scale(vars: &BTreeMap<String, String>) -> Option<f32> {
+    parse_float(vars.get("--radius-scale").map(String::as_str), 0.0..=2.5)
+ }
+ 
++fn extract_window_background(vars: &BTreeMap<String, String>) -> Option<WindowBackground> {
++   WindowBackground::parse(vars.get("--window-background")?)
++}
++
+ impl ThemeSpec {
+    /// Parses a `.theme.css` stylesheet.
+    #[must_use]
+    pub fn parse_css(css: &str) -> Self {
+       let parsed = parse_css(css);
+       let radius_scale = extract_radius_scale(&parsed.root);
++      let window_background = extract_window_background(&parsed.root);
+       Self {
+          meta: parsed.meta,
+          root: parsed.root,
+          dark: parsed.dark,
+          light: parsed.light,
+          radius_scale,
++         window_background,
+       }
+    }
+ 
+@@ -115,6 +147,9 @@ impl ThemeSpec {
+       if overlay.radius_scale.is_some() {
+          out.radius_scale = overlay.radius_scale;
+       }
++      if overlay.window_background.is_some() {
++         out.window_background = overlay.window_background;
++      }
+       out
+    }
+ 
+@@ -132,11 +167,14 @@ impl ThemeSpec {
+ 
+       let resolved_vars = resolve_all_vars(&raw);
+       let radius_scale = extract_radius_scale(&resolved_vars).or(self.radius_scale);
++      let window_background =
++         extract_window_background(&resolved_vars).or(self.window_background);
+       let tokens = build_token_map(&resolved_vars, mode);
+       ResolvedPalette {
+          mode,
+          tokens,
+          radius_scale,
++         window_background,
+       }
+    }
+ 
+diff --git a/crates/themes/src/store.rs b/crates/themes/src/store.rs
+index a141bf6..695afd8 100644
+--- a/crates/themes/src/store.rs
++++ b/crates/themes/src/store.rs
+@@ -189,6 +189,7 @@ mod tests {
+ 
+    use super::*;
+    use crate::{
++      WindowBackground,
+       color::{
+          Color,
+          parse_css_color,
+@@ -481,4 +482,34 @@ mod tests {
+       let _ = ThemeSpec::parse_css(&nested);
+       assert!(t0.elapsed().as_millis() < 200);
+    }
++
++   #[test]
++   fn window_background_is_a_control_not_a_token() {
++      let spec = ThemeSpec::parse_css(
++         r"
++         :root {
++            --window-background: transparent;
++            --bg-primary: rgba(17, 17, 27, 0.6);
++         }
++         .theme-light {
++            --window-background: blurred;
++         }
++      ",
++      );
++      assert_eq!(spec.window_background, Some(WindowBackground::Transparent));
++      let dark = spec.resolve(ThemeMode::Dark);
++      assert_eq!(dark.window_background, Some(WindowBackground::Transparent));
++      assert!(!dark.tokens.keys().any(|name| name.contains("window")));
++      let light = spec.resolve(ThemeMode::Light);
++      assert_eq!(light.window_background, Some(WindowBackground::Blurred));
++
++      let json = ThemeSpec::parse_json(r#"{"name":"Glass","window_background":"blurred"}"#)
++         .expect("parse json");
++      assert_eq!(json.window_background, Some(WindowBackground::Blurred));
++      assert!(json.is_active());
++      assert_eq!(
++         ThemeSpec::parse_css(":root { --window-background: frosted; }").window_background,
++         None
++      );
++   }
+ }
+-- 
+2.56.1
+

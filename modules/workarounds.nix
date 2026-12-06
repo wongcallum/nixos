@@ -106,6 +106,11 @@ in
       fixed = lib.versionAtLeast (pkgsFor "liz").prometheus-smokeping-prober.version "0.12.0";
     };
 
+    sunbird-window-background = {
+      upstream = "not filed";
+      done = "Sunbird supports --window-background in themes";
+    };
+
     tuned-ppd-no-turbo = {
       upstream = "https://github.com/redhat-performance/tuned/issues/876";
       done = "the locked tuned's PPD controller only reports no_turbo=1 as PerformanceDegraded=high-operating-temperature under the performance profile";
