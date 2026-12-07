@@ -35,6 +35,7 @@ in
         docker
         keyd
         bluetooth
+        adbpool-local
       ]);
 
       system.stateVersion = "26.05";
