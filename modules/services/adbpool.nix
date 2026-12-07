@@ -40,7 +40,7 @@
           # Used for the first login only; the node then keeps its own in the state directory.
           network.tsnet.auth_key_file = secrets."adbpool/ts-authkey".path;
           cloud = {
-            enabled = true;
+            enabled = false;
             max_instances = 1;
             coordinator_address = "adbpool-coordinator:7420";
             # rate_per_hour is USD for the whole VM and only feeds the cost `adbpool status` shows.
