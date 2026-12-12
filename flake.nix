@@ -29,7 +29,6 @@
     nixbot = {
       url = "github:Mic92/nixbot";
       inputs.nixpkgs.follows = "unstable-upstream";
-      inputs.treefmt-nix.follows = "";
     };
     nix-secrets = {
       url = "github:unnamed-systems/nix-secrets";
