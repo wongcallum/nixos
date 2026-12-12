@@ -4,7 +4,7 @@ let
 in
 {
   flake.modules.nixos."hosts/nixos/eberouge" =
-    { modulesPath, ... }:
+    { config, modulesPath, ... }:
     {
       imports = [
         ./_disko.nix
@@ -48,6 +48,10 @@ in
       };
 
       modules.users.callum.lockPassword = true;
+
+      # The tailnet ACL lets this host reach only attic's plain-HTTP port on liz, so not
+      # liz's DNS or Caddy. Nix still verifies signatures over HTTP.
+      modules.attic.endpoint = "http://${config.modules.hostAddrs.liz}:${toString config.modules.attic.guestPort}/";
 
       # Public IP. Reach SSH over Tailscale only.
       services.openssh.openFirewall = false;
