@@ -1,7 +1,6 @@
 { lib, ... }:
 let
-  # What guests dial for the attic guest port.
-  guestHost = cfg: "${cfg.guestAddress}:${toString cfg.guestPort}";
+  cacheHost = addr: cfg: "${addr}:${toString cfg.cachePort}";
 in
 {
   flake.modules.nixos = {
@@ -23,16 +22,17 @@ in
 
           endpoint = lib.mkOption {
             type = lib.types.str;
-            default = "https://${config.modules.attic.domainName}.${config.modules.gateway.tld}/";
+            # By IP, so it works on hosts that can't reach the gateway or its DNS.
+            default = "http://${cacheHost config.modules.hostAddrs.liz config.modules.attic}/";
             description = "Base URL this host reaches the attic server at";
           };
 
-          guestPort = lib.mkOption {
+          cachePort = lib.mkOption {
             type = lib.types.port;
             default = 8081;
             description = ''
-              Plain-HTTP port the attic host serves the cache on for VM guests,
-              which can reach neither the gateway nor its DNS
+              Plain-HTTP port the attic host serves the cache on, apart from the gateway.
+              Nix verifies signatures, and Tailscale encrypts the traffic.
             '';
           };
 
@@ -42,7 +42,7 @@ in
             example = "10.0.1.1";
             description = ''
               The attic host's address on the VM network, where guests reach
-              guestPort. Null turns the guest port off.
+              cachePort. Null if the host serves no VM guests.
             '';
           };
 
@@ -167,9 +167,10 @@ in
               listen = "127.0.0.1:${toString listenPort}";
               allowed-hosts = [
                 "${cfg.domainName}.${config.modules.gateway.tld}"
+                (cacheHost config.modules.hostAddrs.${config.networking.hostName} cfg)
               ]
-              ++ lib.optional (cfg.guestAddress != null) (guestHost cfg);
-              # Unset, so attic derives it from X-Forwarded-*. Guests can't resolve the gateway.
+              ++ lib.optional (cfg.guestAddress != null) (cacheHost cfg.guestAddress cfg);
+              # api-endpoint is unset, so attic derives it from X-Forwarded-* for each address.
 
               database.url = "sqlite://${database}?mode=rwc";
 
@@ -206,16 +207,12 @@ in
           category = "Development";
         };
 
-        services.caddy.virtualHosts."http://:${toString config.modules.attic.guestPort}" =
-          lib.mkIf (config.services.atticd.enable && config.modules.attic.guestAddress != null)
+        # Caddy passes the client's Host and sets X-Forwarded-Host and -Proto from it.
+        services.caddy.virtualHosts."http://:${toString config.modules.attic.cachePort}" =
+          lib.mkIf config.services.atticd.enable
             {
               extraConfig = ''
-                # attic builds the endpoints it returns from X-Forwarded-Host.
-                reverse_proxy ${config.services.atticd.settings.listen} {
-                  header_up Host ${guestHost config.modules.attic}
-                  header_up X-Forwarded-Host ${guestHost config.modules.attic}
-                  header_up X-Forwarded-Proto http
-                }
+                reverse_proxy ${config.services.atticd.settings.listen}
               '';
             };
       };

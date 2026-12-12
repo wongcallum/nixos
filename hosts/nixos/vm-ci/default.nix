@@ -137,7 +137,7 @@ in
           logs.lokiAddr = hostAddr;
 
           attic = {
-            endpoint = "http://${hostAddr}:${toString config.modules.attic.guestPort}/";
+            endpoint = "http://${hostAddr}:${toString config.modules.attic.cachePort}/";
             priority = 10;
           };
 
@@ -187,7 +187,7 @@ in
           ];
 
           hostPorts = [
-            config.modules.attic.guestPort
+            config.modules.attic.cachePort
             config.modules.monitoring.lokiPort
           ];
         };

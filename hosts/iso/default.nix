@@ -17,7 +17,6 @@ let
   tailscaleInstaller =
     { config, pkgs, ... }:
     let
-      inherit (config.modules) hostAddrs;
       attic = config.modules.attic;
     in
     {
@@ -50,12 +49,9 @@ let
         };
       };
 
-      modules.attic = {
-        endpoint = "http://${hostAddrs.liz}:${toString attic.guestPort}/";
-        # An unreachable cache costs a timeout per nix command, so attic-substituter
-        # adds it once it answers.
-        staticSubstituter = false;
-      };
+      # An unreachable cache costs a timeout per nix command, so attic-substituter
+      # adds it once it answers.
+      modules.attic.staticSubstituter = false;
 
       nix.extraOptions = ''
         !include ${atticConf}

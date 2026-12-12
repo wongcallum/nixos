@@ -61,8 +61,8 @@ in
           modules = {
             # The guest doesn't get the password secret.
             users.callum.lockPassword = true;
-            # The gateway's hostname doesn't resolve here, so use liz's guest port.
-            attic.endpoint = "http://${net.hostAddr}:${toString config.modules.attic.guestPort}/";
+            # Guests reach liz on the VM network, not over Tailscale.
+            attic.endpoint = "http://${net.hostAddr}:${toString config.modules.attic.cachePort}/";
           };
 
           # liz direct-boots the current closure, so older generations can't boot.
@@ -308,7 +308,7 @@ in
 
           hostPorts = [
             445
-            config.modules.attic.guestPort
+            config.modules.attic.cachePort
           ];
           acceptReplies = true;
         };
