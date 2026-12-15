@@ -48,17 +48,6 @@
         "lp"
       ];
 
-      # workaround: brscan4-sane-backend-names
-      nixpkgs.overlays = [
-        (_: prev: {
-          brscan4 = prev.brscan4.overrideAttrs (old: {
-            passthru = old.passthru or { } // {
-              saneBackendNames = [ "brother4" ];
-            };
-          });
-        })
-      ];
-
       # epson2's `net autodiscovery` gets no reply, so point it at the WF-3520 directly.
       environment.etc."sane.d/epson2.conf".text = ''
         usb

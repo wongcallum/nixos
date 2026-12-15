@@ -15,12 +15,6 @@ let
 in
 {
   flake.workarounds = {
-    brscan4-sane-backend-names = {
-      upstream = "not filed; nixpkgs PR 582714 made hardware.sane.extraBackends require passthru.saneBackendNames but missed brscan4";
-      done = "nixpkgs' brscan4 sets passthru.saneBackendNames";
-      fixed = (pkgsFor "acid").brscan4 ? saneBackendNames;
-    };
-
     cadvisor-overlay = {
       upstream = "https://github.com/NixOS/nixpkgs/pull/520137";
       done = "liz's and salt's nixpkgs ship cadvisor >= 0.57.0 (liz is on stable, so it may need a backport)";
