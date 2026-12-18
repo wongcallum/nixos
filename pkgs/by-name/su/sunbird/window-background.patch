@@ -1,4 +1,4 @@
-From 8be865c5518b2d226cc7633df4430d966c694ed8 Mon Sep 17 00:00:00 2001
+From 63faf571e90d7fa4ae70cf43078a1019a5de9c61 Mon Sep 17 00:00:00 2001
 From: Callum Wong <mail@callumwong.com>
 Date: Sun, 6 Dec 2026 09:37:31 +0800
 Subject: [PATCH] desktop: add --window-background for transparent Wayland
@@ -12,47 +12,47 @@ Linux Wayland.
  crates/runtime-desktop/src/lib.rs             |   3 +
  crates/runtime-desktop/src/mana_theme.rs      |   2 +
  .../runtime-desktop/src/window_background.rs  | 200 ++++++++++++++++++
- crates/runtime/phoenix.d.ts                   |   4 +-
+ crates/runtime/phoenix.d.ts                   |   3 +
  crates/sigs/src/locate.rs                     |  14 ++
  crates/sigs/src/locate/window_background.rs   | 124 +++++++++++
  crates/themes/src/aliases.rs                  |   2 +-
  crates/themes/src/lib.rs                      |   1 +
- crates/themes/src/manifest.rs                 |  36 ++--
- crates/themes/src/spec.rs                     |  56 ++++-
+ crates/themes/src/manifest.rs                 |  46 ++--
+ crates/themes/src/spec.rs                     |  46 +++-
  crates/themes/src/store.rs                    |  31 +++
- 11 files changed, 447 insertions(+), 26 deletions(-)
+ 11 files changed, 447 insertions(+), 25 deletions(-)
  create mode 100644 crates/runtime-desktop/src/window_background.rs
  create mode 100644 crates/sigs/src/locate/window_background.rs
 
 diff --git a/crates/runtime-desktop/src/lib.rs b/crates/runtime-desktop/src/lib.rs
-index d44e404..e4fa95d 100644
+index 9064351..9939280 100644
 --- a/crates/runtime-desktop/src/lib.rs
 +++ b/crates/runtime-desktop/src/lib.rs
-@@ -73,6 +73,7 @@ mod toolbar;
- mod user_panel;
- mod views;
- #[cfg(target_os = "linux")] mod wheel;
+@@ -128,6 +128,7 @@ mod voice;
+ mod voice_join;
+ #[cfg(all(target_os = "linux", x86_desktop))] mod wheel;
+ #[cfg(all(target_os = "linux", x86_desktop))] mod window_track;
 +#[cfg(target_os = "linux")] mod window_background;
  
  use std::{
     collections::HashMap,
-@@ -415,6 +416,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
-    feature("gpui_font", || gpui_font::install(&image, &ix));
-    feature("mana_theme", || mana_theme::install(&image, &ix));
+@@ -624,6 +625,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
     feature("gpui_theme", || gpui_theme::install(&image, &ix));
+    feature("element_rules", || elements::install(&image, &ix));
+    feature("window_frames", || frames::install(&ix));
 +   #[cfg(target_os = "linux")]
 +   feature("window_background", || window_background::install(&image, &ix));
     feature("os_redraw", || Os::install(&image, &ix));
-    #[cfg(target_os = "linux")]
-    feature("shortcuts", shortcuts::linux::install);
+    #[cfg(target_os = "macos")]
+    feature("krisp", || krisp::install(&image));
 diff --git a/crates/runtime-desktop/src/mana_theme.rs b/crates/runtime-desktop/src/mana_theme.rs
-index 5fa7470..262a740 100644
+index 1df2090..08a47ba 100644
 --- a/crates/runtime-desktop/src/mana_theme.rs
 +++ b/crates/runtime-desktop/src/mana_theme.rs
-@@ -891,6 +891,8 @@ fn sync_radius_scale_for_state(state: &ThemeState, cached: Option<&CachedSpec>)
-       .map_or(state.active_mode, |base| base.base_mode);
-    let scale = cached.and_then(|c| c.for_mode(base_mode).radius_scale);
-    let _ = sync_radius_scale(scale);
+@@ -1100,6 +1100,8 @@ fn publish_for_state(state: &ThemeState, cached: Option<&CachedSpec>) {
+       None => "quick CSS",
+    };
+    crate::elements::apply(cached.map(|c| &c.elements), source, state.home.as_deref());
 +   #[cfg(target_os = "linux")]
 +   crate::window_background::set(cached.and_then(|c| c.for_mode(base_mode).window_background));
  }
@@ -265,26 +265,25 @@ index 0000000..fdbfee0
 +   }
 +}
 diff --git a/crates/runtime/phoenix.d.ts b/crates/runtime/phoenix.d.ts
-index 93cebe1..760962e 100644
+index 1e209f0..8f10e38 100644
 --- a/crates/runtime/phoenix.d.ts
 +++ b/crates/runtime/phoenix.d.ts
-@@ -1104,7 +1104,9 @@ declare namespace Phoenix {
-   /// A theme sets `--bg-primary`, `--bg-secondary`, `--bg-tertiary`, `--bg-elevated`,
-   /// `--accent-color`, `--text-normal`, `--text-muted`, `--ui-border-color`, and `--radius-scale`
-   /// in a `.theme.css` or `.theme.json` file. Unloading the plugin that applied one brings back
--  /// Discord's colors.
-+  /// Discord's colors. On Linux Wayland, `--window-background: transparent` (or `blurred`) lets
-+  /// the compositor show what is behind the window through translucent colors, from the window's
-+  /// next resize or focus change.
+@@ -1137,6 +1137,9 @@ declare namespace Phoenix {
+   /// in a `.theme.css` or `.theme.json` file. Phones also take Vendetta and Bunny themes and
+   /// color every slot a file names, but no `--radius-scale`. Unloading the plugin that applied one
+   /// brings back Discord's colors.
++  /// On Linux Wayland, `--window-background: transparent` (or `blurred`) lets the compositor show
++  /// what is behind the window through translucent colors, from the window's next resize or
++  /// focus change.
    interface Themes {
      /// Whether this Discord build's renderer could be themed.
      supported(): boolean;
 diff --git a/crates/sigs/src/locate.rs b/crates/sigs/src/locate.rs
-index 41ccc24..001bcca 100644
+index b0ba5c8..c30bb03 100644
 --- a/crates/sigs/src/locate.rs
 +++ b/crates/sigs/src/locate.rs
-@@ -86,6 +86,8 @@ pub mod video;
- pub mod views;
+@@ -131,6 +131,8 @@ pub mod titlebar;
+ pub mod tokio;
  #[cfg(desktop_locators)]
  pub mod wheel;
 +#[cfg(desktop_locators)]
@@ -292,7 +291,7 @@ index 41ccc24..001bcca 100644
  
  #[cfg(desktop_locators)]
  pub mod gpui;
-@@ -799,6 +801,18 @@ pub const LOCATORS: &[Locator] = &[
+@@ -1267,6 +1269,18 @@ pub const LOCATORS: &[Locator] = &[
        },
     },
     #[cfg(desktop_locators)]
@@ -455,10 +454,10 @@ index 2621972..df42167 100644
  
  /// High-level shorthand aliases that expand to semantic families rather than
 diff --git a/crates/themes/src/lib.rs b/crates/themes/src/lib.rs
-index 5f6d5ab..6c428da 100644
+index 887b65f..87ccc09 100644
 --- a/crates/themes/src/lib.rs
 +++ b/crates/themes/src/lib.rs
-@@ -23,6 +23,7 @@ pub use manifest::ThemeManifest;
+@@ -33,6 +33,7 @@ pub use params::{
  pub use spec::{
     ResolvedPalette,
     ThemeSpec,
@@ -467,12 +466,12 @@ index 5f6d5ab..6c428da 100644
  pub use store::{
     InstalledTheme,
 diff --git a/crates/themes/src/manifest.rs b/crates/themes/src/manifest.rs
-index 336447e..313c47b 100644
+index a26489c..ef4bcf8 100644
 --- a/crates/themes/src/manifest.rs
 +++ b/crates/themes/src/manifest.rs
-@@ -12,34 +12,39 @@ use crate::{
-       ThemeMeta,
-       ThemeMode,
+@@ -16,40 +16,45 @@ use crate::{
+       self,
+       Param,
     },
 -   spec::ThemeSpec,
 +   spec::{
@@ -513,48 +512,52 @@ index 336447e..313c47b 100644
     #[serde(default)]
 -   pub light_tokens: BTreeMap<String, String>,
 +   pub light_tokens:      BTreeMap<String, String>,
-+   #[serde(default, skip_serializing_if = "Option::is_none")]
-+   pub radius_scale:      Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
 -   pub radius_scale: Option<f32>,
++   pub radius_scale:      Option<f32>,
+    /// WGSL shaders by name, which the shader-background plugin draws.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+-   pub shaders:      BTreeMap<String, String>,
++   pub shaders:           BTreeMap<String, String>,
+    /// Its settings, as `@param` tags give them in a `.theme.css`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+-   pub params:       Vec<Param>,
++   pub params:            Vec<Param>,
++   #[serde(default, skip_serializing_if = "Option::is_none")]
 +   pub window_background: Option<WindowBackground>,
  }
  
  fn normalize_map(input: BTreeMap<String, String>) -> BTreeMap<String, String> {
-@@ -68,10 +73,11 @@ impl From<ThemeManifest> for ThemeSpec {
-             source:      manifest.source,
+@@ -83,13 +88,14 @@ impl From<ThemeManifest> for ThemeSpec {
              mode:        manifest.mode,
+             params:      checked,
           },
 -         root:         normalize_map(manifest.tokens),
 -         dark:         normalize_map(manifest.dark_tokens),
 -         light:        normalize_map(manifest.light_tokens),
 -         radius_scale: manifest.radius_scale.filter(|v| (0.0..=2.5).contains(v)),
+-         has_shader:   manifest.shaders.contains_key("background"),
+-         picked:       params::Picked::new(),
+-         source:       vec![String::new()],
 +         root:              normalize_map(manifest.tokens),
 +         dark:              normalize_map(manifest.dark_tokens),
 +         light:             normalize_map(manifest.light_tokens),
 +         radius_scale:      manifest.radius_scale.filter(|v| (0.0..=2.5).contains(v)),
++         has_shader:        manifest.shaders.contains_key("background"),
++         picked:            params::Picked::new(),
++         source:            vec![String::new()],
 +         window_background: manifest.window_background,
        }
     }
  }
 diff --git a/crates/themes/src/spec.rs b/crates/themes/src/spec.rs
-index 9d0ea6b..28aae6f 100644
+index c4377c3..a903eab 100644
 --- a/crates/themes/src/spec.rs
 +++ b/crates/themes/src/spec.rs
-@@ -21,26 +21,52 @@ use crate::{
- /// current dark/light mode.
- #[derive(Clone, Debug, Default, PartialEq)]
- pub struct ThemeSpec {
--   pub meta:         ThemeMeta,
--   pub root:         BTreeMap<String, String>,
--   pub dark:         BTreeMap<String, String>,
--   pub light:        BTreeMap<String, String>,
--   pub radius_scale: Option<f32>,
-+   pub meta:              ThemeMeta,
-+   pub root:              BTreeMap<String, String>,
-+   pub dark:              BTreeMap<String, String>,
-+   pub light:             BTreeMap<String, String>,
-+   pub radius_scale:      Option<f32>,
+@@ -37,21 +37,47 @@ pub struct ThemeSpec {
+    /// Its stylesheet, empty for a manifest, then each merged onto it, which
+    /// its element rules are read from.
+    pub source:       Vec<String>,
 +   pub window_background: Option<WindowBackground>,
 +}
 +
@@ -601,9 +604,17 @@ index 9d0ea6b..28aae6f 100644
 -      !self.tokens.is_empty() || self.radius_scale.is_some()
 +      !self.tokens.is_empty() || self.radius_scale.is_some() || self.window_background.is_some()
     }
- }
  
-@@ -54,18 +80,24 @@ fn extract_radius_scale(vars: &BTreeMap<String, String>) -> Option<f32> {
+    /// This palette with every translucent token laid over an opaque
+@@ -84,6 +110,7 @@ impl ResolvedPalette {
+          mode: self.mode,
+          tokens,
+          radius_scale: self.radius_scale,
++         window_background: self.window_background,
+       }
+    }
+ }
+@@ -102,6 +129,10 @@ fn extract_radius_scale(vars: &BTreeMap<String, String>) -> Option<f32> {
     parse_float(vars.get("--radius-scale").map(String::as_str), 0.0..=2.5)
  }
  
@@ -614,33 +625,27 @@ index 9d0ea6b..28aae6f 100644
  impl ThemeSpec {
     /// Parses a `.theme.css` stylesheet.
     #[must_use]
-    pub fn parse_css(css: &str) -> Self {
+@@ -109,6 +140,7 @@ impl ThemeSpec {
        let parsed = parse_css(css);
-       let radius_scale = extract_radius_scale(&parsed.root);
-+      let window_background = extract_window_background(&parsed.root);
        Self {
-          meta: parsed.meta,
-          root: parsed.root,
-          dark: parsed.dark,
-          light: parsed.light,
-          radius_scale,
-+         window_background,
+          radius_scale: extract_radius_scale(&parsed.root),
++         window_background: extract_window_background(&parsed.root),
+          meta:         parsed.meta,
+          root:         parsed.root,
+          dark:         parsed.dark,
+@@ -193,6 +225,9 @@ impl ThemeSpec {
        }
-    }
- 
-@@ -115,6 +147,9 @@ impl ThemeSpec {
-       if overlay.radius_scale.is_some() {
-          out.radius_scale = overlay.radius_scale;
-       }
+       out.has_shader |= overlay.has_shader;
+       out.source.extend(overlay.source.iter().cloned());
 +      if overlay.window_background.is_some() {
 +         out.window_background = overlay.window_background;
 +      }
        out
     }
  
-@@ -132,11 +167,14 @@ impl ThemeSpec {
- 
-       let resolved_vars = resolve_all_vars(&raw);
+@@ -203,11 +238,14 @@ impl ThemeSpec {
+       let mode = self.meta.mode.unwrap_or(base_mode);
+       let resolved_vars = resolve_all_vars(&self.vars(mode));
        let radius_scale = extract_radius_scale(&resolved_vars).or(self.radius_scale);
 +      let window_background =
 +         extract_window_background(&resolved_vars).or(self.window_background);
@@ -654,10 +659,10 @@ index 9d0ea6b..28aae6f 100644
     }
  
 diff --git a/crates/themes/src/store.rs b/crates/themes/src/store.rs
-index a141bf6..695afd8 100644
+index f2184e8..d7d0dc6 100644
 --- a/crates/themes/src/store.rs
 +++ b/crates/themes/src/store.rs
-@@ -189,6 +189,7 @@ mod tests {
+@@ -204,6 +204,7 @@ mod tests {
  
     use super::*;
     use crate::{
@@ -665,7 +670,7 @@ index a141bf6..695afd8 100644
        color::{
           Color,
           parse_css_color,
-@@ -481,4 +482,34 @@ mod tests {
+@@ -598,4 +599,34 @@ mod tests {
        let _ = ThemeSpec::parse_css(&nested);
        assert!(t0.elapsed().as_millis() < 200);
     }
@@ -700,6 +705,3 @@ index a141bf6..695afd8 100644
 +      );
 +   }
  }
--- 
-2.56.1
-

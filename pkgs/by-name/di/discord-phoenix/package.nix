@@ -7,16 +7,17 @@
   appimageTools,
 }:
 let
-  version = "2.0.2";
+  # The build Sunbird supports: web/discord.json in sunbird-tools/sunbird.
+  version = "2.0.101321";
 
   unwrapped = stdenvNoCC.mkDerivation {
     pname = "discord-phoenix-unwrapped";
     inherit version;
 
-    # https://updates.discord.com/distributions/phoenix/manifests/latest?platform=linux&arch=x64&channel=development
+    # https://updates.discord.com/distributions/phoenix/manifests/latest?platform=linux&arch=x64&channel=stable
     src = fetchurl {
-      url = "https://development.dl2.discordapp.net/distro/phoenix/development/linux/x64/${version}/full.distro";
-      hash = "sha256-VonmR5vcy1RwMDSbNHXfmLN7mHTtdRttkn6mg4iP8IQ=";
+      url = "https://stable.dl2.discordapp.net/distro/phoenix/stable/linux/x64/${version}/full.distro";
+      hash = "sha256-UMvHljG9H0JvAbd1MzwMLVeapOVlwifYu7X+OMYShXc=";
     };
 
     nativeBuildInputs = [ brotli ];
@@ -39,11 +40,12 @@ buildFHSEnv (
     pname = "discord-phoenix";
     inherit version;
 
-    runScript = "${unwrapped}/bin/DiscordDevelopment";
+    runScript = "${unwrapped}/bin/discord-phoenix";
 
+    # The distro stopped shipping icons; this one is from 2.0.2.
     extraInstallCommands = ''
-      mkdir -p $out/share
-      cp -r ${unwrapped}/share/icons ${unwrapped}/share/applications $out/share/
+      install -Dm644 ${./com.discord.libdiscord.png} \
+        $out/share/icons/hicolor/512x512/apps/com.discord.libdiscord.png
     '';
 
     passthru = { inherit unwrapped; };

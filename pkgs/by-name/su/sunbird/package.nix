@@ -11,24 +11,24 @@
   discord-phoenix,
 }:
 let
-  rev = "3cfdcce0b4afc4b8387e970e931abf128b2f3a6f";
+  rev = "671c04f22d7e088d0c0765b7223543aa19e35d2d";
 
   sunhook = fetchFromGitHub {
     owner = "sunbird-tools";
     repo = "sunhook";
-    rev = "00b86444ca620a3ace02d873099226223cf74e7b";
-    hash = "sha256-L+jdNOxBJk/IEWLqXAP7F3DKBGcfYJKshP7riRJ/VrI=";
+    rev = "728582a3ea921bc6fa11ca270e015eb7ab9f5872";
+    hash = "sha256-hu7tK7YSbHenjsSTvQMwNuf4UwmypnjAXAzG4m9hVus=";
   };
 
   loader = rustPlatform.buildRustPackage {
     pname = "sunbird-loader";
-    version = "0.6.9-unstable-2026-12-06";
+    version = "0.8.5-unstable-2026-12-18";
 
     src = fetchFromGitHub {
       owner = "sunbird-tools";
       repo = "sunbird";
       inherit rev;
-      hash = "sha256-HLG81bk3RIzxVRguokg5QDn++kDsyjFbeu/NHGLLuy4=";
+      hash = "sha256-/BPrd1fnk4D6I8l2H/+3qEVBDcXakphBkqhDnfKlDNY=";
     };
 
     # workaround: sunbird-window-background
@@ -40,11 +40,7 @@ let
     };
 
     # Without git, the runtime reports version 0, older than any site build.
-    postPatch = ''
-      substituteInPlace crates/runtime/build.rs \
-        --replace-fail '.unwrap_or_else(|| "0".to_owned())' \
-          '.unwrap_or_else(|| "2026.12.06.0039-${builtins.substring 0 7 rev}".to_owned())'
-    '';
+    env.SUNBIRD_VERSION = "2026.12.18.1601-${builtins.substring 0 7 rev}";
 
     # sunhook-sys' build script reads the C sources beside its vendored crate.
     postUnpack = ''
