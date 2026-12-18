@@ -5,19 +5,19 @@
   brotli,
   buildFHSEnv,
   appimageTools,
+  inputs,
 }:
 let
-  # The build Sunbird supports: web/discord.json in sunbird-tools/sunbird.
-  version = "2.0.101321";
+  # The build Sunbird supports, so updating the sunbird input moves both.
+  distro = (lib.importJSON "${inputs.sunbird}/web/discord.json").distros.linux-x86_64;
+  inherit (distro) version;
 
   unwrapped = stdenvNoCC.mkDerivation {
     pname = "discord-phoenix-unwrapped";
     inherit version;
 
-    # https://updates.discord.com/distributions/phoenix/manifests/latest?platform=linux&arch=x64&channel=stable
     src = fetchurl {
-      url = "https://stable.dl2.discordapp.net/distro/phoenix/stable/linux/x64/${version}/full.distro";
-      hash = "sha256-UMvHljG9H0JvAbd1MzwMLVeapOVlwifYu7X+OMYShXc=";
+      inherit (distro) url sha256;
     };
 
     nativeBuildInputs = [ brotli ];
@@ -51,7 +51,7 @@ buildFHSEnv (
     passthru = { inherit unwrapped; };
 
     meta = {
-      description = "Discord's native desktop client (unreleased development build)";
+      description = "Discord's native desktop client, Phoenix";
       homepage = "https://discord.com";
       license = lib.licenses.unfree;
       sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];

@@ -9,8 +9,13 @@ let
   ) (builtins.readDir byName);
 in
 {
+  # A package that takes `inputs` gets the flake's inputs.
   flake.overlays.default =
-    final: _prev: lib.mapAttrs (_: file: final.callPackage file { }) packageFiles;
+    final: _prev:
+    lib.mapAttrs (
+      _: file:
+      final.callPackage file (lib.intersectAttrs (lib.functionArgs (import file)) { inherit inputs; })
+    ) packageFiles;
 
   flake.modules.nixos.base.nixpkgs.overlays = [ inputs.self.overlays.default ];
 

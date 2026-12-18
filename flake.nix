@@ -63,6 +63,11 @@
       inputs.nixpkgs.follows = "unstable";
       inputs.git-hooks.follows = "";
     };
+    # Also pins discord-phoenix, to the build in its web/discord.json.
+    sunbird = {
+      url = "github:sunbird-tools/sunbird";
+      flake = false;
+    };
     nix-discord-rpc = {
       url = "github:wongcallum/nix-discord-rpc";
       inputs.nixpkgs.follows = "nixpkgs";

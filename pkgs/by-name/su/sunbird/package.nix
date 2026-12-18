@@ -1,7 +1,6 @@
 {
   lib,
   rustPlatform,
-  fetchFromGitHub,
   llvmPackages,
   pkg-config,
   sqlite,
@@ -9,38 +8,37 @@
   makeDesktopItem,
   symlinkJoin,
   discord-phoenix,
+  inputs,
 }:
 let
-  rev = "671c04f22d7e088d0c0765b7223543aa19e35d2d";
+  src = inputs.sunbird;
+  date = src.lastModifiedDate;
+  dateAt = start: len: builtins.substring start len date;
 
-  sunhook = fetchFromGitHub {
-    owner = "sunbird-tools";
-    repo = "sunhook";
-    rev = "728582a3ea921bc6fa11ca270e015eb7ab9f5872";
-    hash = "sha256-hu7tK7YSbHenjsSTvQMwNuf4UwmypnjAXAzG4m9hVus=";
+  # The sunhook commit that Cargo.lock pins.
+  sunhookSource =
+    (lib.findFirst (p: p.name == "sunhook-sys") null (lib.importTOML "${src}/Cargo.lock").package)
+    .source;
+  sunhook = builtins.fetchGit {
+    url = "https://github.com/sunbird-tools/sunhook";
+    rev = lib.last (lib.splitString "#" sunhookSource);
   };
 
   loader = rustPlatform.buildRustPackage {
     pname = "sunbird-loader";
-    version = "0.8.5-unstable-2026-12-18";
-
-    src = fetchFromGitHub {
-      owner = "sunbird-tools";
-      repo = "sunbird";
-      inherit rev;
-      hash = "sha256-/BPrd1fnk4D6I8l2H/+3qEVBDcXakphBkqhDnfKlDNY=";
-    };
+    version = "${(lib.importTOML "${src}/Cargo.toml").workspace.package.version}-unstable-${dateAt 0 4}-${dateAt 4 2}-${dateAt 6 2}";
+    inherit src;
 
     # workaround: sunbird-window-background
     patches = [ ./window-background.patch ];
 
     cargoLock = {
-      lockFile = ./Cargo.lock;
-      outputHashes."sunhook-sys-0.1.0" = sunhook.outputHash;
+      lockFile = "${src}/Cargo.lock";
+      allowBuiltinFetchGit = true;
     };
 
     # Without git, the runtime reports version 0, older than any site build.
-    env.SUNBIRD_VERSION = "2026.12.18.1601-${builtins.substring 0 7 rev}";
+    env.SUNBIRD_VERSION = "${dateAt 0 4}.${dateAt 4 2}.${dateAt 6 2}.${dateAt 8 4}-${src.shortRev}";
 
     # sunhook-sys' build script reads the C sources beside its vendored crate.
     postUnpack = ''
