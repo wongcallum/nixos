@@ -127,6 +127,10 @@ in
       };
 
       nix = {
+        # The Patriot NVMe under npool is failing and optimise's full store read hits its
+        # bad blocks. Retire the disk once back from China, then drop this.
+        optimise.automatic = lib.mkForce false;
+
         settings = {
           max-jobs = 1;
           cores = 8;
