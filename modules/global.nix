@@ -157,7 +157,7 @@ in
       // lib.mapAttrs (_: vm: {
         exporters = [ "node" ];
         address = vm.guestAddr;
-      }) vmLib.vms;
+      }) (removeAttrs vmLib.vms [ "vm-ubuntu" ]);
     };
   };
 }
