@@ -128,7 +128,7 @@ in
 
       nix = {
         # The Patriot NVMe under npool is failing and optimise's full store read hits its
-        # bad blocks. Retire the disk once back from China, then drop this.
+        # bad blocks. Drop this once the disk is replaced.
         optimise.automatic = lib.mkForce false;
 
         settings = {
