@@ -22,6 +22,10 @@ in
             IgnoreSlowTorrentsForQueueing = true;
             MaxActiveTorrents = 20;
             MaxActiveUploads = 10;
+            # Keeps peer churn from filling the home router's NAT table.
+            MaxConnections = 200;
+            MaxConnectionsPerTorrent = 50;
+            ConnectionSpeed = 10;
             BandwidthSchedulerEnabled = true;
           };
           # 08:00 and 20:00 every day, encoded as QVariants.
