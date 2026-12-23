@@ -94,6 +94,9 @@ in
         cfg = config.modules.attic;
       in
       {
+        # liz is down with a failing /nix disk. Drop this once it's back.
+        modules.attic.staticSubstituter = lib.mkDefault false;
+
         nix.settings = {
           extra-substituters = lib.optional cfg.staticSubstituter cfg.substituter;
           extra-trusted-public-keys = lib.optional (cfg.publicKey != "") cfg.publicKey;
