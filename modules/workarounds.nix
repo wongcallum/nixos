@@ -55,6 +55,12 @@ in
       done = "the bug is fixed and the release with the fix reaches nixpkgs-unstable; 26.08 disabling the Bluetooth backend by default only hides it";
     };
 
+    libvirtd-cloud-hypervisor = {
+      upstream = "not filed; nixos-26.05 marks cloud-hypervisor 53.1 insecure while libvirtd adds it to virtchd.path";
+      done = "liz's nixpkgs ships a cloud-hypervisor without knownVulnerabilities";
+      fixed = ((pkgsFor "liz").cloud-hypervisor.meta.knownVulnerabilities or [ ]) == [ ];
+    };
+
     niri-3fg-drag = {
       upstream = "https://github.com/niri-wm/niri/discussions/2786";
       done = "niri has a native three-finger-drag setting, and enabling it keeps dragging working without the LD_PRELOAD shim";
