@@ -93,6 +93,14 @@ in
       done = "nixpkgs' gparted and gsmartcontrol keep DISPLAY and XAUTHORITY through pkexec, so both open from the desktop without rewriting their wrappers";
     };
 
+    pywalfox-metadata-check = {
+      upstream = "not filed; nixpkgs-unstable's pythonMetadataCheckPhase rejects pywalfox-native because its wheel metadata is named pywalfox";
+      done = "unstable's pywalfox-native builds without dontCheckPythonMetadata";
+      fixed =
+        (pkgsFor "shama").pywalfox-native.pname == "pywalfox"
+        || ((pkgsFor "shama").pywalfox-native.dontCheckPythonMetadata or false);
+    };
+
     smokeping-reload-panic = {
       upstream = "https://github.com/SuperQ/smokeping_prober/releases/tag/v0.12.0";
       done = "liz's nixpkgs ships prometheus-smokeping-prober >= 0.12.0, whose reload unregisters its metrics before re-creating them";

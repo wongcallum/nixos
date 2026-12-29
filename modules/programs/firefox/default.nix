@@ -10,6 +10,8 @@
       cfg = config.modules.firefox;
       inherit (config.modules.gateway) tld;
       prismUrl = "https://prism.tower.${tld}";
+      # workaround: pywalfox-metadata-check
+      pywalfox = pkgs.pywalfox-native.overridePythonAttrs { dontCheckPythonMetadata = true; };
 
       withOpacity =
         builtins.replaceStrings
@@ -50,7 +52,7 @@
           nativeMessagingHosts.packages = [
             (pkgs.runCommandLocal "pywalfox-native-with-manifest" { } ''
               mkdir -p $out/bin $out/lib/mozilla/native-messaging-hosts
-              ln -s ${pkgs.pywalfox-native}/bin/pywalfox $out/bin/pywalfox
+              ln -s ${pywalfox}/bin/pywalfox $out/bin/pywalfox
               cat > $out/lib/mozilla/native-messaging-hosts/pywalfox.json <<EOF
               {
                 "name": "pywalfox",
@@ -192,7 +194,7 @@
         };
 
         # DMS only writes pywal colors when the `pywalfox` binary is in PATH.
-        environment.systemPackages = [ pkgs.pywalfox-native ];
+        environment.systemPackages = [ pywalfox ];
 
         systemd.user.tmpfiles.rules = [
           "d %h/.cache/wal 0755 - - -"
