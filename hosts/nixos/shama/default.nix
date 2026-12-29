@@ -14,7 +14,6 @@ in
     }:
     {
       imports = [
-        ./_audio.nix
         ./_disko.nix
         ./_packages.nix
 

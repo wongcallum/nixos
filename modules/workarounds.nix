@@ -87,12 +87,6 @@ in
       done = "nixpkgs' gparted and gsmartcontrol keep DISPLAY and XAUTHORITY through pkexec, so both open from the desktop without rewriting their wrappers";
     };
 
-    shama-audio-patches = {
-      upstream = "https://lore.kernel.org/linux-sound/0108019f32ada4d0-8ff2c576-8eb9-4ac4-803e-8ff4e1ce57d3-000000@ap-southeast-2.amazonses.com/ (Cirrus replied that this laptop's _DSD values are wrong, so our settings are too, and plans one patch for all affected laptops)";
-      done = "shama's cachyos kernel has a 103C8E3B entry in cs35l41_hda_property.c; prefer Cirrus's values over ours";
-      cleanup = "delete hosts/nixos/shama/_audio.nix and its import";
-    };
-
     smokeping-reload-panic = {
       upstream = "https://github.com/SuperQ/smokeping_prober/releases/tag/v0.12.0";
       done = "liz's nixpkgs ships prometheus-smokeping-prober >= 0.12.0, whose reload unregisters its metrics before re-creating them";
