@@ -30,6 +30,12 @@ in
       fixed = (pkgsFor "liz") ? cliproxyapi;
     };
 
+    devenv-libgit2 = {
+      upstream = "not filed; nixpkgs-unstable's devenv 2.4.0 pins cachix/nix 2.35 which fails to compile nix-fetchers against unstable's libgit2";
+      done = "unstable's devenv moves past 2.4.0 and builds against unstable's libgit2";
+      fixed = lib.versionOlder "2.4.0" (pkgsFor "shama").devenv.version;
+    };
+
     freesmlauncher-java-paths = {
       upstream = "https://github.com/FreesmTeam/FreesmLauncher/pull/233";
       done = "the PR is merged, and the wongcallum/FreesmLauncher multi-modrinth fork is rebased onto it so an empty `jdks` no longer sets FREESMLAUNCHER_JAVA_PATHS";

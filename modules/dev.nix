@@ -13,7 +13,8 @@
       environment.systemPackages = with pkgs; [
         chezmoi
         mise
-        devenv
+        # workaround: devenv-libgit2
+        inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}.devenv
         jq
         ripgrep
         unzip
