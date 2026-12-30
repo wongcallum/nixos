@@ -36,15 +36,6 @@ in
       fixed = lib.versionOlder "2.4.0" (pkgsFor "shama").devenv.version;
     };
 
-    freesmlauncher-java-paths = {
-      upstream = "https://github.com/FreesmTeam/FreesmLauncher/pull/233";
-      done = "the freesmlauncher input and its morimori project move past the PR (merged 2026-11-19 as dedc396), so an empty `jdks` no longer sets FREESMLAUNCHER_JAVA_PATHS";
-      cleanup = "keep `override { jdks = [ ]; }`";
-      fixed =
-        !lib.any (lib.hasPrefix "--prefix FREESMLAUNCHER_JAVA_PATHS")
-          (inputs.freesmlauncher.packages.x86_64-linux.freesmlauncher.override { jdks = [ ]; }).qtWrapperArgs;
-    };
-
     frigate-llama-probe = {
       upstream = "not filed";
       done = "Frigate re-probes llama.cpp's model capabilities after a failed startup probe, instead of keeping defaults that leave thinking on";

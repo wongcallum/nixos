@@ -11,8 +11,8 @@ env var; the public instance is always present.
 diff --git a/launcher/CMakeLists.txt b/launcher/CMakeLists.txt
 --- a/launcher/CMakeLists.txt
 +++ b/launcher/CMakeLists.txt
-@@ -538,6 +538,8 @@
-     modplatform/flame/FlameAPI.cpp
+@@ -518,6 +518,8 @@
+     modplatform/flame/FlamePackIndex.cpp
      modplatform/modrinth/ModrinthAPI.h
      modplatform/modrinth/ModrinthAPI.cpp
 +    modplatform/modrinth/ModrinthInstances.h
@@ -23,129 +23,148 @@ diff --git a/launcher/CMakeLists.txt b/launcher/CMakeLists.txt
 diff --git a/launcher/modplatform/modrinth/ModrinthAPI.cpp b/launcher/modplatform/modrinth/ModrinthAPI.cpp
 --- a/launcher/modplatform/modrinth/ModrinthAPI.cpp
 +++ b/launcher/modplatform/modrinth/ModrinthAPI.cpp
-@@ -15,7 +15,7 @@
-     auto netJob = makeShared<NetJob>(QString("Modrinth::GetCurrentVersion"), APPLICATION->network());
+@@ -4,6 +4,7 @@
  
-     auto [action, response] =
--        Net::ApiDownload::makeByteArray(QString(BuildConfig.MODRINTH_PROD_URL + "/version_file/%1?algorithm=%2").arg(hash, hash_format));
-+        Net::ApiDownload::makeByteArray(QString(m_base_url + "/version_file/%1?algorithm=%2").arg(hash, hash_format));
+ #include "ModrinthAPI.h"
+ #include <array>
++#include <map>
+ 
+ #include "Application.h"
+ #include "Json.h"
+@@ -12,6 +13,12 @@
+ #include "net/ApiRequest.h"
+ #include "net/NetJob.h"
+ 
++const ModrinthAPI& ModrinthAPI::forUrl(const QString& baseUrl)
++{
++    static std::map<QString, ModrinthAPI> s_apis;
++    return s_apis.try_emplace(baseUrl, baseUrl).first->second;
++}
++
+ QString ModrinthAPI::getModpackIdFromUrl(const QUrl& url)
+ {
+     if (url.scheme().compare("modrinth", Qt::CaseInsensitive) != 0 || url.host().compare("modpack", Qt::CaseInsensitive) != 0) {
+@@ -210,8 +217,8 @@
+     QJsonDocument body(bodyObj);
+     auto bodyRaw = body.toJson();
+ 
+-    auto [action, response] = Net::ApiRequest::makeByteArray(
+-        QString(BuildConfig.MODRINTH_PROD_URL + "/version_file/%1/update?algorithm=%2").arg(hash, hashFormat), bodyRaw);
++    auto [action, response] =
++        Net::ApiRequest::makeByteArray(QString(m_baseUrl + "/version_file/%1/update?algorithm=%2").arg(hash, hashFormat), bodyRaw);
      netJob->addNetAction(action);
  
      return { netJob, response };
-@@ -33,7 +33,7 @@
-     QJsonDocument body(body_obj);
-     auto body_raw = body.toJson();
+@@ -247,7 +254,7 @@
  
--    auto [action, response] = Net::ApiUpload::makeByteArray(QString(BuildConfig.MODRINTH_PROD_URL + "/version_files"), body_raw);
-+    auto [action, response] = Net::ApiUpload::makeByteArray(QString(m_base_url + "/version_files"), body_raw);
-     netJob->addNetAction(action);
-     netJob->setAskRetry(false);
-     return { netJob, response };
-@@ -64,7 +64,7 @@
-     auto body_raw = body.toJson();
- 
-     auto [action, response] = Net::ApiUpload::makeByteArray(
--        QString(BuildConfig.MODRINTH_PROD_URL + "/version_file/%1/update?algorithm=%2").arg(hash, hash_format), body_raw);
-+        QString(m_base_url + "/version_file/%1/update?algorithm=%2").arg(hash, hash_format), body_raw);
+     QJsonDocument body(bodyObj);
+     auto bodyRaw = body.toJson();
+-    auto [action, response] = Net::ApiRequest::makeByteArray(QString(BuildConfig.MODRINTH_PROD_URL + "/version_files/update"), bodyRaw);
++    auto [action, response] = Net::ApiRequest::makeByteArray(QString(m_baseUrl + "/version_files/update"), bodyRaw);
      netJob->addNetAction(action);
  
      return { netJob, response };
-@@ -96,7 +96,7 @@
+@@ -292,15 +299,15 @@
+     getArguments.append(QString("include_changelog=%1").arg(args.includeChangelog ? "true" : "false"));
  
-     QJsonDocument body(body_obj);
-     auto body_raw = body.toJson();
--    auto [action, response] = Net::ApiUpload::makeByteArray(QString(BuildConfig.MODRINTH_PROD_URL + "/version_files/update"), body_raw);
-+    auto [action, response] = Net::ApiUpload::makeByteArray(QString(m_base_url + "/version_files/update"), body_raw);
-     netJob->addNetAction(action);
- 
-     return { netJob, response };
-@@ -123,10 +123,10 @@
-              { .index = 5, .name = "updated", .readable_name = QObject::tr("Sort by Last Updated") } };
+     return QString("%1/project/%2/version%3%4")
+-        .arg(BuildConfig.MODRINTH_PROD_URL, args.pack->addonId.toString(), getArguments.isEmpty() ? "" : "?", getArguments.join('&'));
++        .arg(m_baseUrl, args.pack->addonId.toString(), getArguments.isEmpty() ? "" : "?", getArguments.join('&'));
  }
  
--std::pair<Task::Ptr, QByteArray*> ModrinthAPI::getModCategories()
-+std::pair<Task::Ptr, QByteArray*> ModrinthAPI::getModCategories(const QString& baseUrl)
+ std::optional<QString> ModrinthAPI::getDependencyURL(const DependencySearchArgs& args) const
+ {
+     return args.dependency.version.length() != 0
+-               ? QString("%1/version/%2").arg(BuildConfig.MODRINTH_PROD_URL, args.dependency.version)
++               ? QString("%1/version/%2").arg(m_baseUrl, args.dependency.version)
+                : QString(R"(%1/project/%2/version?game_versions=["%3"]&loaders=["%4"]&include_changelog=%5)")
+-                     .arg(BuildConfig.MODRINTH_PROD_URL)
++                     .arg(m_baseUrl)
+                      .arg(args.dependency.addonId.toString())
+                      .arg(mapMCVersionToModrinth(args.mcVersion))
+                      .arg(getModLoaderStrings(args.loader).join("\",\""))
+@@ -310,12 +317,11 @@
+ Net::RPC::Spec<ModPlatform::IndexedPack> ModrinthAPI::getProject(const QString& id) const
+ {
+     // https://docs.modrinth.com/api/operations/getproject/
+-    return { { .url = QUrl(BuildConfig.MODRINTH_PROD_URL + "/project/" + id) },
+-             [id](const auto& response) -> Result<ModPlatform::IndexedPack> {
+-                 ModPlatform::IndexedPack pack = { .addonId = id };
+-                 TRY(Json::requireObject(response).and_then([&pack](const auto& v) { return Modrinth::Parse::loadIndexedPack(pack, v); }))
+-                 return pack;
+-             } };
++    return { { .url = QUrl(m_baseUrl + "/project/" + id) }, [id](const auto& response) -> Result<ModPlatform::IndexedPack> {
++                ModPlatform::IndexedPack pack = { .addonId = id };
++                TRY(Json::requireObject(response).and_then([&pack](const auto& v) { return Modrinth::Parse::loadIndexedPack(pack, v); }))
++                return pack;
++            } };
+ }
+ 
+ Net::RPC::Spec<QList<ModPlatform::IndexedPack>> ModrinthAPI::searchProjects(const SearchArgs& args) const
+@@ -339,7 +345,7 @@
+             } };
+ }
+ 
+-QUrl ModrinthAPI::searchProjectsURL(const SearchArgs& args)
++QUrl ModrinthAPI::searchProjectsURL(const SearchArgs& args) const
+ {
+     QStringList getArguments;
+     getArguments.append(QString("offset=%1").arg(args.offset));
+@@ -352,13 +358,13 @@
+     }
+     getArguments.append(QString("facets=%1").arg(createFacets(args)));
+ 
+-    return BuildConfig.MODRINTH_PROD_URL + "/search?" + getArguments.join('&');
++    return m_baseUrl + "/search?" + getArguments.join('&');
+ };
+ 
+ std::pair<Task::Ptr, QByteArray*> ModrinthAPI::getModCategories() const
  {
      auto netJob = makeShared<NetJob>(QString("Modrinth::GetCategories"), APPLICATION->network());
--    auto [action, response] = Net::ApiDownload::makeByteArray(QUrl(BuildConfig.MODRINTH_PROD_URL + "/tag/category"));
-+    auto [action, response] = Net::ApiDownload::makeByteArray(QUrl(baseUrl + "/tag/category"));
+-    auto [action, response] = Net::ApiRequest::makeByteArray(QUrl(BuildConfig.MODRINTH_PROD_URL + "/tag/category"));
++    auto [action, response] = Net::ApiRequest::makeByteArray(QUrl(m_baseUrl + "/tag/category"));
      netJob->addNetAction(action);
-     QObject::connect(netJob.get(), &Task::failed, [](const QString& msg) { qDebug() << "Modrinth failed to get categories:" << msg; });
- 
+     QObject::connect(netJob.get(), &Task::failed, netJob.get(),
+                      [](const QString& msg) { qDebug() << "Modrinth failed to get categories:" << msg; });
 diff --git a/launcher/modplatform/modrinth/ModrinthAPI.h b/launcher/modplatform/modrinth/ModrinthAPI.h
 --- a/launcher/modplatform/modrinth/ModrinthAPI.h
 +++ b/launcher/modplatform/modrinth/ModrinthAPI.h
-@@ -14,6 +14,10 @@
- 
- class ModrinthAPI : public ResourceAPI {
-    public:
-+    // Defaults to the public modrinth.com backend; pass another base URL to
-+    // point this API at a self-hosted instance (see ModrinthInstances.h).
-+    explicit ModrinthAPI(QString baseUrl = BuildConfig.MODRINTH_PROD_URL) : m_base_url(std::move(baseUrl)) {}
-+
-     std::pair<Task::Ptr, QByteArray*> currentVersion(const QString& hash, const QString& hash_format) const;
- 
-     std::pair<Task::Ptr, QByteArray*> currentVersions(const QStringList& hashes, QString hash_format) const;
-@@ -30,7 +34,7 @@
- 
-     std::pair<Task::Ptr, QByteArray*> getProjects(QStringList addonIds) const override;
- 
--    static std::pair<Task::Ptr, QByteArray*> getModCategories();
-+    static std::pair<Task::Ptr, QByteArray*> getModCategories(const QString& baseUrl = BuildConfig.MODRINTH_PROD_URL);
-     static QList<ModPlatform::Category> loadCategories(const QByteArray& response, const QString& projectType);
-     static QList<ModPlatform::Category> loadModCategories(const QByteArray& response);
- 
-@@ -102,6 +106,8 @@
+@@ -25,6 +25,14 @@
+         return s_instance;
      }
  
-    private:
-+    QString m_base_url;
++    // The API for another backend (see ModrinthInstances.h). Kept for the life of the
++    // process, like get(), because pages and their network callbacks hold a bare pointer.
++    static const ModrinthAPI& forUrl(const QString& baseUrl);
 +
-     static QString resourceTypeParameter(ModPlatform::ResourceType type)
-     {
-         switch (type) {
-@@ -172,17 +178,17 @@
-         }
-         get_arguments.append(QString("facets=%1").arg(createFacets(args)));
++    explicit ModrinthAPI(QString baseUrl = BuildConfig.MODRINTH_PROD_URL) : m_baseUrl(std::move(baseUrl)) {}
++
++    // The static calls below always use the public modrinth.com backend.
++
+     static std::pair<Task::Ptr, QByteArray*> currentVersion(const QString& hash, const QString& hashFormat);
  
--        return BuildConfig.MODRINTH_PROD_URL + "/search?" + get_arguments.join('&');
-+        return m_base_url + "/search?" + get_arguments.join('&');
-     };
+     static std::pair<Task::Ptr, QByteArray*> currentVersions(const QStringList& hashes, const QString& hashFormat);
+@@ -55,9 +63,9 @@
+     auto getSortingMethods() const -> QList<ResourceAPI::SortingMethod> override;
  
-     auto getInfoURL(const QString& id) const -> std::optional<QString> override
-     {
--        return BuildConfig.MODRINTH_PROD_URL + "/project/" + id;
-+        return m_base_url + "/project/" + id;
-     };
- 
-     auto getMultipleModInfoURL(const QStringList& ids) const -> QString
+    private:
+-    static auto getMultipleModInfoURL(const QStringList& ids) -> QString
++    auto getMultipleModInfoURL(const QStringList& ids) const -> QString
      {
 -        return BuildConfig.MODRINTH_PROD_URL + QString("/projects?ids=[\"%1\"]").arg(ids.join("\",\""));
-+        return m_base_url + QString("/projects?ids=[\"%1\"]").arg(ids.join("\",\""));
++        return m_baseUrl + QString("/projects?ids=[\"%1\"]").arg(ids.join("\",\""));
      };
  
-     auto getVersionsURL(const VersionSearchArgs& args) const -> std::optional<QString> override
-@@ -197,7 +203,7 @@
-         get_arguments.append(QString("include_changelog=%1").arg(args.includeChangelog ? "true" : "false"));
+     auto getVersionsURL(const VersionSearchArgs& args) const -> std::optional<QString> override;
+@@ -77,5 +85,7 @@
+     Net::RPC::Spec<QList<ModPlatform::IndexedPack>> searchProjects(const SearchArgs& args) const override;
  
-         return QString("%1/project/%2/version%3%4")
--            .arg(BuildConfig.MODRINTH_PROD_URL, args.pack->addonId.toString(), get_arguments.isEmpty() ? "" : "?", get_arguments.join('&'));
-+            .arg(m_base_url, args.pack->addonId.toString(), get_arguments.isEmpty() ? "" : "?", get_arguments.join('&'));
-     };
- 
-     QString getGameVersionsArray(const std::vector<Version>& mcVersions) const
-@@ -220,9 +226,9 @@
-     std::optional<QString> getDependencyURL(const DependencySearchArgs& args) const override
-     {
-         return args.dependency.version.length() != 0
--                   ? QString("%1/version/%2").arg(BuildConfig.MODRINTH_PROD_URL, args.dependency.version)
-+                   ? QString("%1/version/%2").arg(m_base_url, args.dependency.version)
-                    : QString(R"(%1/project/%2/version?game_versions=["%3"]&loaders=["%4"]&include_changelog=%5)")
--                         .arg(BuildConfig.MODRINTH_PROD_URL)
-+                         .arg(m_base_url)
-                          .arg(args.dependency.addonId.toString())
-                          .arg(mapMCVersionToModrinth(args.mcVersion))
-                          .arg(getModLoaderStrings(args.loader).join("\",\""))
+    private:
+-    static QUrl searchProjectsURL(const SearchArgs& args);
++    QUrl searchProjectsURL(const SearchArgs& args) const;
++
++    QString m_baseUrl;
+ };
 diff --git a/launcher/modplatform/modrinth/ModrinthInstances.cpp b/launcher/modplatform/modrinth/ModrinthInstances.cpp
 new file mode 100644
 --- /dev/null
@@ -260,7 +279,7 @@ new file mode 100644
 diff --git a/launcher/ui/dialogs/ResourceDownloadDialog.cpp b/launcher/ui/dialogs/ResourceDownloadDialog.cpp
 --- a/launcher/ui/dialogs/ResourceDownloadDialog.cpp
 +++ b/launcher/ui/dialogs/ResourceDownloadDialog.cpp
-@@ -46,6 +46,7 @@
+@@ -48,6 +48,7 @@
  
  #include "modplatform/flame/FlameAPI.h"
  #include "modplatform/modrinth/ModrinthAPI.h"
@@ -268,292 +287,193 @@ diff --git a/launcher/ui/dialogs/ResourceDownloadDialog.cpp b/launcher/ui/dialog
  #include "ui/widgets/PageContainer.h"
  
  namespace ResourceDownload {
-@@ -308,9 +309,13 @@
-     auto loaders = static_cast<MinecraftInstance*>(m_instance)->getPackProfile()->getSupportedModLoaders().value();
+@@ -391,9 +392,11 @@
+     auto loaders = instance->getPackProfile()->getSupportedModLoaders().value_or(ModPlatform::ModLoaderTypes(0));
  
      if (ModrinthAPI::validateModLoaders(loaders)) {
--        auto* page = ModrinthModPage::create(this, *m_instance);
--        page->setSuppressInitialSearch(m_suppressInitialSearch);
+-        auto* page = Modrinth::createModPage(dialog, *instance);
+-        page->setSuppressInitialSearch(suppressInitialSearch);
 -        pages.append(page);
-+        for (auto const& inst : modrinthInstances()) {
-+            Modrinth::setPendingInstance(inst);
-+            auto* page = ModrinthModPage::create(this, *m_instance);
-+            page->setSuppressInitialSearch(m_suppressInitialSearch);
++        for (const auto& backend : modrinthInstances()) {
++            auto* page = Modrinth::createModPage(dialog, *instance, backend);
++            page->setSuppressInitialSearch(suppressInitialSearch);
 +            pages.append(page);
 +        }
-+        Modrinth::setPendingInstance(defaultModrinthInstance());
      }
      if (APPLICATION->capabilities() & Application::SupportsFlame && FlameAPI::validateModLoaders(loaders)) {
-         auto* page = FlameModPage::create(this, *m_instance);
-@@ -356,9 +361,13 @@
- {
+         auto* flamePage = Flame::createModPage(dialog, *instance);
+@@ -412,9 +415,11 @@
+     auto* dialog = new ResourceDownloadDialog(parent, mods, instance, tr("resource packs"), "RPDownloadGeometry", suppressInitialSearch);
      QList<BasePage*> pages;
  
--    auto* modrinthPage = ModrinthResourcePackPage::create(this, *m_instance);
--    modrinthPage->setSuppressInitialSearch(m_suppressInitialSearch);
--    pages.append(modrinthPage);
-+    for (auto const& inst : modrinthInstances()) {
-+        Modrinth::setPendingInstance(inst);
-+        auto* modrinthPage = ModrinthResourcePackPage::create(this, *m_instance);
-+        modrinthPage->setSuppressInitialSearch(m_suppressInitialSearch);
-+        pages.append(modrinthPage);
+-    auto* page = Modrinth::createResourcePackResourcePage(dialog, *instance);
+-    page->setSuppressInitialSearch(suppressInitialSearch);
+-    pages.append(page);
++    for (const auto& backend : modrinthInstances()) {
++        auto* page = Modrinth::createResourcePackResourcePage(dialog, *instance, backend);
++        page->setSuppressInitialSearch(suppressInitialSearch);
++        pages.append(page);
 +    }
-+    Modrinth::setPendingInstance(defaultModrinthInstance());
      if (APPLICATION->capabilities() & Application::SupportsFlame) {
-         auto* flamePage = FlameResourcePackPage::create(this, *m_instance);
-         flamePage->setSuppressInitialSearch(m_suppressInitialSearch);
-@@ -388,9 +397,13 @@
- {
+         auto* flamePage = Flame::createResourcePackResourcePage(dialog, *instance);
+         flamePage->setSuppressInitialSearch(suppressInitialSearch);
+@@ -433,9 +438,11 @@
+     auto* dialog = new ResourceDownloadDialog(parent, mods, instance, tr("texture packs"), "TPDownloadGeometry", suppressInitialSearch);
      QList<BasePage*> pages;
  
--    auto* modrinthPage = ModrinthTexturePackPage::create(this, *m_instance);
--    modrinthPage->setSuppressInitialSearch(m_suppressInitialSearch);
--    pages.append(modrinthPage);
-+    for (auto const& inst : modrinthInstances()) {
-+        Modrinth::setPendingInstance(inst);
-+        auto* modrinthPage = ModrinthTexturePackPage::create(this, *m_instance);
-+        modrinthPage->setSuppressInitialSearch(m_suppressInitialSearch);
-+        pages.append(modrinthPage);
+-    auto* page = Modrinth::createTexturePackResourcePage(dialog, *instance);
+-    page->setSuppressInitialSearch(suppressInitialSearch);
+-    pages.append(page);
++    for (const auto& backend : modrinthInstances()) {
++        auto* page = Modrinth::createTexturePackResourcePage(dialog, *instance, backend);
++        page->setSuppressInitialSearch(suppressInitialSearch);
++        pages.append(page);
 +    }
-+    Modrinth::setPendingInstance(defaultModrinthInstance());
      if (APPLICATION->capabilities() & Application::SupportsFlame) {
-         auto* flamePage = FlameTexturePackPage::create(this, *m_instance);
-         flamePage->setSuppressInitialSearch(m_suppressInitialSearch);
-@@ -419,9 +432,13 @@
- QList<BasePage*> ShaderPackDownloadDialog::getPages()
- {
+         auto* flamePage = Flame::createTexturePackResourcePage(dialog, *instance);
+         flamePage->setSuppressInitialSearch(suppressInitialSearch);
+@@ -454,9 +461,11 @@
+     auto* dialog = new ResourceDownloadDialog(parent, mods, instance, tr("shader packs"), "ShaderDownloadGeometry", suppressInitialSearch);
      QList<BasePage*> pages;
--    auto* modrinthPage = ModrinthShaderPackPage::create(this, *m_instance);
--    modrinthPage->setSuppressInitialSearch(m_suppressInitialSearch);
--    pages.append(modrinthPage);
-+    for (auto const& inst : modrinthInstances()) {
-+        Modrinth::setPendingInstance(inst);
-+        auto* modrinthPage = ModrinthShaderPackPage::create(this, *m_instance);
-+        modrinthPage->setSuppressInitialSearch(m_suppressInitialSearch);
-+        pages.append(modrinthPage);
+ 
+-    auto* page = Modrinth::createShaderPackResourcePage(dialog, *instance);
+-    page->setSuppressInitialSearch(suppressInitialSearch);
+-    pages.append(page);
++    for (const auto& backend : modrinthInstances()) {
++        auto* page = Modrinth::createShaderPackResourcePage(dialog, *instance, backend);
++        page->setSuppressInitialSearch(suppressInitialSearch);
++        pages.append(page);
 +    }
-+    Modrinth::setPendingInstance(defaultModrinthInstance());
      if (APPLICATION->capabilities() & Application::SupportsFlame) {
-         auto* flamePage = FlameShaderPackPage::create(this, *m_instance);
-         flamePage->setSuppressInitialSearch(m_suppressInitialSearch);
-@@ -467,9 +484,13 @@
- QList<BasePage*> DataPackDownloadDialog::getPages()
- {
+         auto* flamePage = Flame::createShaderPackResourcePage(dialog, *instance);
+         flamePage->setSuppressInitialSearch(suppressInitialSearch);
+@@ -475,9 +484,11 @@
+     auto* dialog = new ResourceDownloadDialog(parent, mods, instance, tr("data packs"), "DataPackDownloadGeometry", suppressInitialSearch);
      QList<BasePage*> pages;
--    auto* modrinthPage = ModrinthDataPackPage::create(this, *m_instance);
--    modrinthPage->setSuppressInitialSearch(m_suppressInitialSearch);
--    pages.append(modrinthPage);
-+    for (auto const& inst : modrinthInstances()) {
-+        Modrinth::setPendingInstance(inst);
-+        auto* modrinthPage = ModrinthDataPackPage::create(this, *m_instance);
-+        modrinthPage->setSuppressInitialSearch(m_suppressInitialSearch);
-+        pages.append(modrinthPage);
+ 
+-    auto* page = Modrinth::createDataPackResourcePage(dialog, *instance);
+-    page->setSuppressInitialSearch(suppressInitialSearch);
+-    pages.append(page);
++    for (const auto& backend : modrinthInstances()) {
++        auto* page = Modrinth::createDataPackResourcePage(dialog, *instance, backend);
++        page->setSuppressInitialSearch(suppressInitialSearch);
++        pages.append(page);
 +    }
-+    Modrinth::setPendingInstance(defaultModrinthInstance());
      if (APPLICATION->capabilities() & Application::SupportsFlame) {
-         auto* flamePage = FlameDataPackPage::create(this, *m_instance);
-         flamePage->setSuppressInitialSearch(m_suppressInitialSearch);
+         auto* flamePage = Flame::createDataPackResourcePage(dialog, *instance);
+         flamePage->setSuppressInitialSearch(suppressInitialSearch);
 diff --git a/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.cpp b/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.cpp
 --- a/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.cpp
 +++ b/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.cpp
-@@ -46,9 +46,25 @@
+@@ -38,46 +38,61 @@
+ 
+ #include "ModrinthResourcePages.h"
+ 
++#include <QDir>
++
++#include "Application.h"
+ #include "modplatform/modrinth/ModrinthAPI.h"
++#include "net/HttpMetaCache.h"
+ 
+ #include "ui/dialogs/ResourceDownloadDialog.h"
  
  namespace ResourceDownload {
  
--ModrinthModPage::ModrinthModPage(ModDownloadDialog* dialog, BaseInstance& instance) : ModPage(dialog, instance)
-+namespace {
-+// The instance the next page constructor will bind to (see the header note).
-+ModrinthInstance s_pendingInstance = defaultModrinthInstance();
-+}  // namespace
+-static ResourceProviderData prepareModrinth()
++static ResourceProviderData prepareModrinth(const ModrinthInstance& backend)
+ {
++    // Only the public namespace is registered at startup. This does nothing if it exists.
++    APPLICATION->metacache()->addBase(backend.metaEntryBase, QDir("cache/" + backend.metaEntryBase).absolutePath());
 +
-+void Modrinth::setPendingInstance(const ModrinthInstance& inst)
-+{
-+    s_pendingInstance = inst;
-+}
-+
-+const ModrinthInstance& Modrinth::pendingInstance()
-+{
-+    return s_pendingInstance;
-+}
-+
-+ModrinthModPage::ModrinthModPage(ModDownloadDialog* dialog, BaseInstance& instance)
-+    : ModPage(dialog, instance), m_mr(Modrinth::pendingInstance())
- {
--    m_model = new ModModel(instance, new ModrinthAPI(), Modrinth::debugName(), Modrinth::metaEntryBase());
-+    m_model = new ModModel(instance, new ModrinthAPI(m_mr.apiUrl), m_mr.name, m_mr.metaEntryBase);
-     m_ui->packView->setModel(m_model);
- 
-     addSortings();
-@@ -64,9 +80,9 @@
+     return {
+-        .displayName = Modrinth::displayName(),
++        .displayName = backend.name,
+         .icon = Modrinth::icon(),
+-        .id = Modrinth::id(),
+-        .metaEntryBase = Modrinth::metaEntryBase(),
+-        .debugName = Modrinth::debugName(),
++        .id = backend.id,
++        .metaEntryBase = backend.metaEntryBase,
++        .debugName = backend.name,
+     };
  }
  
- ModrinthResourcePackPage::ModrinthResourcePackPage(ResourcePackDownloadDialog* dialog, BaseInstance& instance)
--    : ResourcePackResourcePage(dialog, instance)
-+    : ResourcePackResourcePage(dialog, instance), m_mr(Modrinth::pendingInstance())
+-ShaderPackResourcePage* Modrinth::createShaderPackResourcePage(ResourceDownloadDialog* dialog, BaseInstance& instance)
++ShaderPackResourcePage* Modrinth::createShaderPackResourcePage(ResourceDownloadDialog* dialog,
++                                                               BaseInstance& instance,
++                                                               const ModrinthInstance& backend)
  {
--    m_model = new ResourcePackResourceModel(instance, new ModrinthAPI(), Modrinth::debugName(), Modrinth::metaEntryBase());
-+    m_model = new ResourcePackResourceModel(instance, new ModrinthAPI(m_mr.apiUrl), m_mr.name, m_mr.metaEntryBase);
-     m_ui->packView->setModel(m_model);
- 
-     addSortings();
-@@ -82,9 +98,9 @@
+-    return new ShaderPackResourcePage(dialog, instance, prepareModrinth(), &ModrinthAPI::get());
++    return new ShaderPackResourcePage(dialog, instance, prepareModrinth(backend), &ModrinthAPI::forUrl(backend.apiUrl));
  }
  
- ModrinthTexturePackPage::ModrinthTexturePackPage(TexturePackDownloadDialog* dialog, BaseInstance& instance)
--    : TexturePackResourcePage(dialog, instance)
-+    : TexturePackResourcePage(dialog, instance), m_mr(Modrinth::pendingInstance())
+-DataPackResourcePage* Modrinth::createDataPackResourcePage(ResourceDownloadDialog* dialog, BaseInstance& instance)
++DataPackResourcePage* Modrinth::createDataPackResourcePage(ResourceDownloadDialog* dialog,
++                                                           BaseInstance& instance,
++                                                           const ModrinthInstance& backend)
  {
--    m_model = new TexturePackResourceModel(instance, new ModrinthAPI(), Modrinth::debugName(), Modrinth::metaEntryBase());
-+    m_model = new TexturePackResourceModel(instance, new ModrinthAPI(m_mr.apiUrl), m_mr.name, m_mr.metaEntryBase);
-     m_ui->packView->setModel(m_model);
- 
-     addSortings();
-@@ -100,9 +116,9 @@
+-    return new DataPackResourcePage(dialog, instance, prepareModrinth(), &ModrinthAPI::get());
++    return new DataPackResourcePage(dialog, instance, prepareModrinth(backend), &ModrinthAPI::forUrl(backend.apiUrl));
  }
  
- ModrinthShaderPackPage::ModrinthShaderPackPage(ShaderPackDownloadDialog* dialog, BaseInstance& instance)
--    : ShaderPackResourcePage(dialog, instance)
-+    : ShaderPackResourcePage(dialog, instance), m_mr(Modrinth::pendingInstance())
+-ResourcePackResourcePage* Modrinth::createResourcePackResourcePage(ResourceDownloadDialog* dialog, BaseInstance& instance)
++ResourcePackResourcePage* Modrinth::createResourcePackResourcePage(ResourceDownloadDialog* dialog,
++                                                                   BaseInstance& instance,
++                                                                   const ModrinthInstance& backend)
  {
--    m_model = new ShaderPackResourceModel(instance, new ModrinthAPI(), Modrinth::debugName(), Modrinth::metaEntryBase());
-+    m_model = new ShaderPackResourceModel(instance, new ModrinthAPI(m_mr.apiUrl), m_mr.name, m_mr.metaEntryBase);
-     m_ui->packView->setModel(m_model);
- 
-     addSortings();
-@@ -117,9 +133,10 @@
-     m_ui->packDescription->setMetaEntry(metaEntryBase());
+-    return new ResourcePackResourcePage(dialog, instance, prepareModrinth(), &ModrinthAPI::get());
++    return new ResourcePackResourcePage(dialog, instance, prepareModrinth(backend), &ModrinthAPI::forUrl(backend.apiUrl));
  }
  
--ModrinthDataPackPage::ModrinthDataPackPage(DataPackDownloadDialog* dialog, BaseInstance& instance) : DataPackResourcePage(dialog, instance)
-+ModrinthDataPackPage::ModrinthDataPackPage(DataPackDownloadDialog* dialog, BaseInstance& instance)
-+    : DataPackResourcePage(dialog, instance), m_mr(Modrinth::pendingInstance())
+-TexturePackResourcePage* Modrinth::createTexturePackResourcePage(ResourceDownloadDialog* dialog, BaseInstance& instance)
++TexturePackResourcePage* Modrinth::createTexturePackResourcePage(ResourceDownloadDialog* dialog,
++                                                                 BaseInstance& instance,
++                                                                 const ModrinthInstance& backend)
  {
--    m_model = new DataPackResourceModel(instance, new ModrinthAPI(), Modrinth::debugName(), Modrinth::metaEntryBase());
-+    m_model = new DataPackResourceModel(instance, new ModrinthAPI(m_mr.apiUrl), m_mr.name, m_mr.metaEntryBase);
-     m_ui->packView->setModel(m_model);
+-    return new TexturePackResourcePage(dialog, instance, prepareModrinth(), &ModrinthAPI::get());
++    return new TexturePackResourcePage(dialog, instance, prepareModrinth(backend), &ModrinthAPI::forUrl(backend.apiUrl));
+ }
  
-     addSortings();
-@@ -165,7 +182,7 @@
- 
- void ModrinthModPage::prepareProviderCategories()
+-ModPage* Modrinth::createModPage(ResourceDownloadDialog* dialog, BaseInstance& instance)
++ModPage* Modrinth::createModPage(ResourceDownloadDialog* dialog, BaseInstance& instance, const ModrinthInstance& backend)
  {
--    auto [categoriesTask, response] = ModrinthAPI::getModCategories();
-+    auto [categoriesTask, response] = ModrinthAPI::getModCategories(m_mr.apiUrl);
-     m_categoriesTask = categoriesTask;
-     connect(m_categoriesTask.get(), &Task::succeeded, [this, response]() {
-         auto categories = ModrinthAPI::loadModCategories(*response);
+-    return new ModPage(dialog, instance, prepareModrinth(), &ModrinthAPI::get(),
++    return new ModPage(dialog, instance, prepareModrinth(backend), &ModrinthAPI::forUrl(backend.apiUrl),
+                        ModFilterWidget::create(&static_cast<MinecraftInstance&>(instance), true));
+ }
+ }  // namespace ResourceDownload
 diff --git a/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.h b/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.h
 --- a/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.h
 +++ b/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.h
-@@ -39,6 +39,7 @@
+@@ -38,6 +38,8 @@
+ 
  #pragma once
  
- #include "modplatform/ResourceAPI.h"
 +#include "modplatform/modrinth/ModrinthInstances.h"
- 
++
  #include "ui/pages/modplatform/DataPackPage.h"
  #include "ui/pages/modplatform/ModPage.h"
-@@ -69,6 +70,13 @@
- {
+ #include "ui/pages/modplatform/ResourcePackPage.h"
+@@ -68,11 +70,17 @@
      return "ModrinthPacks";
  }
-+
-+// Page construction goes through a fixed-signature templated factory
-+// (ResourcePage::create<T>), so the target instance is handed to the
-+// about-to-be-built page through this thread-shared slot: set it immediately
-+// before calling create(), and the page's constructor captures it.
-+void setPendingInstance(const ModrinthInstance& inst);
-+const ModrinthInstance& pendingInstance();
+ 
+-ShaderPackResourcePage* createShaderPackResourcePage(ResourceDownloadDialog* dialog, BaseInstance& instance);
+-DataPackResourcePage* createDataPackResourcePage(ResourceDownloadDialog* dialog, BaseInstance& instance);
+-ResourcePackResourcePage* createResourcePackResourcePage(ResourceDownloadDialog* dialog, BaseInstance& instance);
+-TexturePackResourcePage* createTexturePackResourcePage(ResourceDownloadDialog* dialog, BaseInstance& instance);
+-ModPage* createModPage(ResourceDownloadDialog* dialog, BaseInstance& instance);
++ShaderPackResourcePage* createShaderPackResourcePage(ResourceDownloadDialog* dialog,
++                                                     BaseInstance& instance,
++                                                     const ModrinthInstance& backend);
++DataPackResourcePage* createDataPackResourcePage(ResourceDownloadDialog* dialog, BaseInstance& instance, const ModrinthInstance& backend);
++ResourcePackResourcePage* createResourcePackResourcePage(ResourceDownloadDialog* dialog,
++                                                         BaseInstance& instance,
++                                                         const ModrinthInstance& backend);
++TexturePackResourcePage* createTexturePackResourcePage(ResourceDownloadDialog* dialog,
++                                                       BaseInstance& instance,
++                                                       const ModrinthInstance& backend);
++ModPage* createModPage(ResourceDownloadDialog* dialog, BaseInstance& instance, const ModrinthInstance& backend);
  }  // namespace Modrinth
  
- class ModrinthModPage : public ModPage {
-@@ -85,11 +93,14 @@
- 
-     bool shouldDisplay() const override;
- 
--    inline auto displayName() const -> QString override { return Modrinth::displayName(); }
-+    inline auto displayName() const -> QString override { return m_mr.name; }
-     inline auto icon() const -> QIcon override { return Modrinth::icon(); }
--    inline auto id() const -> QString override { return Modrinth::id(); }
-+    inline auto id() const -> QString override { return m_mr.id; }
-     inline auto debugName() const -> QString override { return Modrinth::debugName(); }
--    inline auto metaEntryBase() const -> QString override { return Modrinth::metaEntryBase(); }
-+    inline auto metaEntryBase() const -> QString override { return m_mr.metaEntryBase; }
-+
-+    // The Modrinth instance this tab browses (captured from pendingInstance()).
-+    ModrinthInstance m_mr = defaultModrinthInstance();
- 
-     inline auto helpPage() const -> QString override { return "Mod-platform"; }
- 
-@@ -114,11 +125,14 @@
- 
-     bool shouldDisplay() const override;
- 
--    inline auto displayName() const -> QString override { return Modrinth::displayName(); }
-+    inline auto displayName() const -> QString override { return m_mr.name; }
-     inline auto icon() const -> QIcon override { return Modrinth::icon(); }
--    inline auto id() const -> QString override { return Modrinth::id(); }
-+    inline auto id() const -> QString override { return m_mr.id; }
-     inline auto debugName() const -> QString override { return Modrinth::debugName(); }
--    inline auto metaEntryBase() const -> QString override { return Modrinth::metaEntryBase(); }
-+    inline auto metaEntryBase() const -> QString override { return m_mr.metaEntryBase; }
-+
-+    // The Modrinth instance this tab browses (captured from pendingInstance()).
-+    ModrinthInstance m_mr = defaultModrinthInstance();
- 
-     inline auto helpPage() const -> QString override { return ""; }
- };
-@@ -137,11 +151,14 @@
- 
-     bool shouldDisplay() const override;
- 
--    inline auto displayName() const -> QString override { return Modrinth::displayName(); }
-+    inline auto displayName() const -> QString override { return m_mr.name; }
-     inline auto icon() const -> QIcon override { return Modrinth::icon(); }
--    inline auto id() const -> QString override { return Modrinth::id(); }
-+    inline auto id() const -> QString override { return m_mr.id; }
-     inline auto debugName() const -> QString override { return Modrinth::debugName(); }
--    inline auto metaEntryBase() const -> QString override { return Modrinth::metaEntryBase(); }
-+    inline auto metaEntryBase() const -> QString override { return m_mr.metaEntryBase; }
-+
-+    // The Modrinth instance this tab browses (captured from pendingInstance()).
-+    ModrinthInstance m_mr = defaultModrinthInstance();
- 
-     inline auto helpPage() const -> QString override { return ""; }
- };
-@@ -160,11 +177,14 @@
- 
-     bool shouldDisplay() const override;
- 
--    inline auto displayName() const -> QString override { return Modrinth::displayName(); }
-+    inline auto displayName() const -> QString override { return m_mr.name; }
-     inline auto icon() const -> QIcon override { return Modrinth::icon(); }
--    inline auto id() const -> QString override { return Modrinth::id(); }
-+    inline auto id() const -> QString override { return m_mr.id; }
-     inline auto debugName() const -> QString override { return Modrinth::debugName(); }
--    inline auto metaEntryBase() const -> QString override { return Modrinth::metaEntryBase(); }
-+    inline auto metaEntryBase() const -> QString override { return m_mr.metaEntryBase; }
-+
-+    // The Modrinth instance this tab browses (captured from pendingInstance()).
-+    ModrinthInstance m_mr = defaultModrinthInstance();
- 
-     inline auto helpPage() const -> QString override { return ""; }
- };
-@@ -183,11 +203,14 @@
- 
-     bool shouldDisplay() const override;
- 
--    inline auto displayName() const -> QString override { return Modrinth::displayName(); }
-+    inline auto displayName() const -> QString override { return m_mr.name; }
-     inline auto icon() const -> QIcon override { return Modrinth::icon(); }
--    inline auto id() const -> QString override { return Modrinth::id(); }
-+    inline auto id() const -> QString override { return m_mr.id; }
-     inline auto debugName() const -> QString override { return Modrinth::debugName(); }
--    inline auto metaEntryBase() const -> QString override { return Modrinth::metaEntryBase(); }
-+    inline auto metaEntryBase() const -> QString override { return m_mr.metaEntryBase; }
-+
-+    // The Modrinth instance this tab browses (captured from pendingInstance()).
-+    ModrinthInstance m_mr = defaultModrinthInstance();
- 
-     inline auto helpPage() const -> QString override { return ""; }
- };
+ }  // namespace ResourceDownload

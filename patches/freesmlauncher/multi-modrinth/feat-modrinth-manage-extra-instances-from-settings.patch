@@ -19,7 +19,7 @@ way must be re-added in Settings -> Modrinth Instances.
 diff --git a/launcher/Application.cpp b/launcher/Application.cpp
 --- a/launcher/Application.cpp
 +++ b/launcher/Application.cpp
-@@ -68,6 +68,7 @@
+@@ -69,6 +69,7 @@
  #include "ui/pages/global/LanguagePage.h"
  #include "ui/pages/global/LauncherPage.h"
  #include "ui/pages/global/MinecraftPage.h"
@@ -27,7 +27,7 @@ diff --git a/launcher/Application.cpp b/launcher/Application.cpp
  #include "ui/pages/global/ProxyPage.h"
  
  #include "ui/setupwizard/AutoJavaWizardPage.h"
-@@ -924,6 +925,10 @@
+@@ -988,6 +989,10 @@
          m_settings->registerSetting("ModrinthToken", "");
          m_settings->registerSetting("UserAgentOverride", "");
  
@@ -38,7 +38,7 @@ diff --git a/launcher/Application.cpp b/launcher/Application.cpp
          // FTBApp instances
          m_settings->registerSetting("FTBAppInstancesPath", "");
  
-@@ -940,6 +945,7 @@
+@@ -1004,6 +1009,7 @@
              m_globalSettingsProvider->addPage<JavaPage>();
              m_globalSettingsProvider->addPage<AccountListPage>();
              m_globalSettingsProvider->addPage<APIPage>();
@@ -49,7 +49,7 @@ diff --git a/launcher/Application.cpp b/launcher/Application.cpp
 diff --git a/launcher/CMakeLists.txt b/launcher/CMakeLists.txt
 --- a/launcher/CMakeLists.txt
 +++ b/launcher/CMakeLists.txt
-@@ -1015,6 +1015,8 @@
+@@ -1003,6 +1003,8 @@
      ui/pages/global/ProxyPage.h
      ui/pages/global/APIPage.cpp
      ui/pages/global/APIPage.h
@@ -58,14 +58,6 @@ diff --git a/launcher/CMakeLists.txt b/launcher/CMakeLists.txt
  
      # GUI - platform pages
      ui/pages/modplatform/CustomPage.cpp
-@@ -1278,6 +1280,7 @@
-     ui/pages/global/JavaPage.ui
-     ui/pages/global/LauncherPage.ui
-     ui/pages/global/APIPage.ui
-+    ui/pages/global/ModrinthInstancesPage.ui
-     ui/pages/global/ProxyPage.ui
-     ui/pages/global/ExternalToolsPage.ui
-     ui/pages/instance/ExternalResourcesPage.ui
 diff --git a/launcher/modplatform/modrinth/ModrinthInstances.cpp b/launcher/modplatform/modrinth/ModrinthInstances.cpp
 --- a/launcher/modplatform/modrinth/ModrinthInstances.cpp
 +++ b/launcher/modplatform/modrinth/ModrinthInstances.cpp
@@ -519,18 +511,3 @@ new file mode 100644
 + <resources/>
 + <connections/>
 +</ui>
-diff --git a/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.cpp b/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.cpp
---- a/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.cpp
-+++ b/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.cpp
-@@ -52,8 +52,9 @@
- // Must stay function-local. As a namespace-scope object its initializer would run
- // during static init, and defaultModrinthInstance() reads BuildConfig — a global
- // in another translation unit, so the relative init order is unspecified. Losing
--// that race reads an empty MODRINTH_PROD_URL, which modrinthInstances() then
--// caches for the life of the process, leaving every tab with an empty base URL.
-+// that race would seed this slot with an empty MODRINTH_PROD_URL. As a
-+// function-local static it is instead initialised on first use, long after
-+// BuildConfig is ready.
- ModrinthInstance& pendingInstanceRef()
- {
-     static ModrinthInstance inst = defaultModrinthInstance();

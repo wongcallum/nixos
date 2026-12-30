@@ -78,7 +78,7 @@
     };
     # Pinned to the base of its patches.
     freesmlauncher = {
-      url = "github:FreesmTeam/FreesmLauncher/6d415912b11792ff0bf8c966bf8b819585862bed";
+      url = "github:FreesmTeam/FreesmLauncher/8dc1f1051f8268a6161f4d9a24f18eb508068417";
       inputs.nixpkgs.follows = "unstable";
     };
     llm-agents.url = "github:numtide/llm-agents.nix";
