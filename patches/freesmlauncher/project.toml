@@ -1,0 +1,7 @@
+url = "https://github.com/FreesmTeam/FreesmLauncher"
+base = "6d415912b11792ff0bf8c966bf8b819585862bed"
+track = "manual"
+patched = "sha256:c93e4ee30b23b180ee38f156b7cf04dcb2e5aa90cdc3d4ca44d1fb30c963a125"
+
+[[series]]
+name = "multi-modrinth"

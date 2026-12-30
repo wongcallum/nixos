@@ -59,7 +59,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     nix-output-monitor = {
-      url = "github:wongcallum/nix-output-monitor/feat/program-status";
+      url = "github:maralorn/nix-output-monitor";
       inputs.nixpkgs.follows = "unstable";
       inputs.git-hooks.follows = "";
     };
@@ -76,8 +76,9 @@
       url = "github:wongcallum/cryptomatord";
       inputs.nixpkgs.follows = "unstable";
     };
+    # Pinned to the base of its patches.
     freesmlauncher = {
-      url = "github:wongcallum/FreesmLauncher/multi-modrinth";
+      url = "github:FreesmTeam/FreesmLauncher/6d415912b11792ff0bf8c966bf8b819585862bed";
       inputs.nixpkgs.follows = "unstable";
     };
     llm-agents.url = "github:numtide/llm-agents.nix";

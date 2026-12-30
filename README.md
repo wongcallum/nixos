@@ -96,11 +96,13 @@ morimori clone {{project}} --path {{dir}} # commit on the series' branch, then:
 morimori export {{dir}}
 ```
 
-nix-monitored, nixbot and Sunbird are pinned by `flake.lock`. If a patch stops applying after an update, move its project to the locked commit:
+nix-monitored, nix-output-monitor, nixbot and Sunbird are pinned by `flake.lock`. If a patch stops applying after an update, move its project to the locked commit:
 
 ```bash
 morimori sync {{project}} --to {{rev}}
 ```
+
+FreesmLauncher is pinned in `flake.nix`, so sync its project first, then change the input to the same commit.
 
 Frigate's version comes from the forest, so `morimori sync frigate` updates both the patched files and the container image.
 

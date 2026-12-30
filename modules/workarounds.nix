@@ -38,7 +38,7 @@ in
 
     freesmlauncher-java-paths = {
       upstream = "https://github.com/FreesmTeam/FreesmLauncher/pull/233";
-      done = "the PR is merged, and the wongcallum/FreesmLauncher multi-modrinth fork is rebased onto it so an empty `jdks` no longer sets FREESMLAUNCHER_JAVA_PATHS";
+      done = "the freesmlauncher input and its morimori project move past the PR (merged 2026-11-19 as dedc396), so an empty `jdks` no longer sets FREESMLAUNCHER_JAVA_PATHS";
       cleanup = "keep `override { jdks = [ ]; }`";
       fixed =
         !lib.any (lib.hasPrefix "--prefix FREESMLAUNCHER_JAVA_PATHS")

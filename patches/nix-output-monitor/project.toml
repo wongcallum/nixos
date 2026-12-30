@@ -1,0 +1,7 @@
+url = "https://github.com/maralorn/nix-output-monitor"
+base = "432a33fc9ec3b2b4a295e0f7b3a5fddbc061c0c7"
+track = "manual"
+patched = "sha256:b2429be8a59466e0f61cfbc9f4daf3c28a5a12aced22f3e79d879127f684bfbc"
+
+[[series]]
+name = "program-status"

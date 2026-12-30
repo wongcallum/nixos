@@ -1,0 +1,50 @@
+From: Callum Wong <mail@callumwong.com>
+Date: Fri, 17 Jul 2026 23:40:27 +1000
+Subject: fix(modrinth): defer pending-instance init out of static init
+
+s_pendingInstance was a namespace-scope global initialised from
+defaultModrinthInstance(), which reads BuildConfig — a global in another
+translation unit. Cross-TU static init order is unspecified, and this lost the
+race: MODRINTH_PROD_URL was still an empty QString, and modrinthInstances()
+cached that empty base URL in a function-local static for the life of the
+process. Every provider tab (including plain modrinth.com) then issued requests
+with no scheme or host, failing with QNetworkReply::ProtocolUnknownError
+('Protocol "" is unknown').
+
+Make it a function-local static so it is initialised on first use, after
+BuildConfig is constructed.
+---
+diff --git a/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.cpp b/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.cpp
+--- a/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.cpp
++++ b/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.cpp
+@@ -48,17 +48,27 @@
+ 
+ namespace {
+ // The instance the next page constructor will bind to (see the header note).
+-ModrinthInstance s_pendingInstance = defaultModrinthInstance();
++//
++// Must stay function-local. As a namespace-scope object its initializer would run
++// during static init, and defaultModrinthInstance() reads BuildConfig — a global
++// in another translation unit, so the relative init order is unspecified. Losing
++// that race reads an empty MODRINTH_PROD_URL, which modrinthInstances() then
++// caches for the life of the process, leaving every tab with an empty base URL.
++ModrinthInstance& pendingInstanceRef()
++{
++    static ModrinthInstance inst = defaultModrinthInstance();
++    return inst;
++}
+ }  // namespace
+ 
+ void Modrinth::setPendingInstance(const ModrinthInstance& inst)
+ {
+-    s_pendingInstance = inst;
++    pendingInstanceRef() = inst;
+ }
+ 
+ const ModrinthInstance& Modrinth::pendingInstance()
+ {
+-    return s_pendingInstance;
++    return pendingInstanceRef();
+ }
+ 
+ ModrinthModPage::ModrinthModPage(ModDownloadDialog* dialog, BaseInstance& instance)

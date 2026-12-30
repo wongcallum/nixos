@@ -1,0 +1,536 @@
+From: Callum Wong <mail@callumwong.com>
+Date: Sat, 18 Jul 2026 14:33:24 +1000
+Subject: feat(modrinth): manage extra instances from settings
+
+Replace the FREESM_MODRINTH_INSTANCES environment variable with a
+"Modrinth Instances" settings page, where each extra backend is an
+editable name/URL row.
+
+Instances now live in the ExtraModrinthInstances setting as a JSON
+array, avoiding the delimiter-escaping limits of the old
+"Name|url;..." format. modrinthInstances() rebuilds from settings on
+each call, so edits apply the next time a download dialog opens
+instead of needing a restart, and slugs are de-duplicated so two
+instances can no longer share one metadata cache namespace.
+
+The environment variable is no longer read; any instances set that
+way must be re-added in Settings -> Modrinth Instances.
+---
+diff --git a/launcher/Application.cpp b/launcher/Application.cpp
+--- a/launcher/Application.cpp
++++ b/launcher/Application.cpp
+@@ -68,6 +68,7 @@
+ #include "ui/pages/global/LanguagePage.h"
+ #include "ui/pages/global/LauncherPage.h"
+ #include "ui/pages/global/MinecraftPage.h"
++#include "ui/pages/global/ModrinthInstancesPage.h"
+ #include "ui/pages/global/ProxyPage.h"
+ 
+ #include "ui/setupwizard/AutoJavaWizardPage.h"
+@@ -924,6 +925,10 @@
+         m_settings->registerSetting("ModrinthToken", "");
+         m_settings->registerSetting("UserAgentOverride", "");
+ 
++        // Extra Modrinth-API backends browsed alongside the public one, edited in the
++        // Modrinth Instances settings page. JSON array of { "name", "url" } objects.
++        m_settings->registerSetting("ExtraModrinthInstances", "");
++
+         // FTBApp instances
+         m_settings->registerSetting("FTBAppInstancesPath", "");
+ 
+@@ -940,6 +945,7 @@
+             m_globalSettingsProvider->addPage<JavaPage>();
+             m_globalSettingsProvider->addPage<AccountListPage>();
+             m_globalSettingsProvider->addPage<APIPage>();
++            m_globalSettingsProvider->addPage<ModrinthInstancesPage>();
+             m_globalSettingsProvider->addPage<ExternalToolsPage>();
+             m_globalSettingsProvider->addPage<ProxyPage>();
+         }
+diff --git a/launcher/CMakeLists.txt b/launcher/CMakeLists.txt
+--- a/launcher/CMakeLists.txt
++++ b/launcher/CMakeLists.txt
+@@ -1015,6 +1015,8 @@
+     ui/pages/global/ProxyPage.h
+     ui/pages/global/APIPage.cpp
+     ui/pages/global/APIPage.h
++    ui/pages/global/ModrinthInstancesPage.cpp
++    ui/pages/global/ModrinthInstancesPage.h
+ 
+     # GUI - platform pages
+     ui/pages/modplatform/CustomPage.cpp
+@@ -1278,6 +1280,7 @@
+     ui/pages/global/JavaPage.ui
+     ui/pages/global/LauncherPage.ui
+     ui/pages/global/APIPage.ui
++    ui/pages/global/ModrinthInstancesPage.ui
+     ui/pages/global/ProxyPage.ui
+     ui/pages/global/ExternalToolsPage.ui
+     ui/pages/instance/ExternalResourcesPage.ui
+diff --git a/launcher/modplatform/modrinth/ModrinthInstances.cpp b/launcher/modplatform/modrinth/ModrinthInstances.cpp
+--- a/launcher/modplatform/modrinth/ModrinthInstances.cpp
++++ b/launcher/modplatform/modrinth/ModrinthInstances.cpp
+@@ -2,12 +2,21 @@
+ 
+ #include "modplatform/modrinth/ModrinthInstances.h"
+ 
++#include "Application.h"
+ #include "BuildConfig.h"
++#include "settings/SettingsObject.h"
+ 
+-#include <QProcessEnvironment>
++#include <QJsonArray>
++#include <QJsonDocument>
++#include <QJsonObject>
+ #include <QRegularExpression>
++#include <QSet>
+ 
+-static QString slugify(const QString& name)
++namespace {
++// Settings key holding the extra instances as a JSON array of { name, url }.
++const char* const kSettingKey = "ExtraModrinthInstances";
++
++QString slugify(const QString& name)
+ {
+     static const QRegularExpression nonAlnum("[^a-z0-9]+");
+     QString slug = name.toLower().replace(nonAlnum, "-");
+@@ -18,46 +27,83 @@
+     return slug;
+ }
+ 
+-static QList<ModrinthInstance> buildInstances()
++// Trim whitespace and drop any trailing slashes so two URLs that differ only by
++// a trailing '/' don't produce a doubled separator when we append paths.
++QString normalizeUrl(QString url)
+ {
+-    QList<ModrinthInstance> list;
++    url = url.trimmed();
++    while (url.endsWith('/'))
++        url.chop(1);
++    return url;
++}
++}  // namespace
+ 
+-    // The public modrinth.com backend is always present and always first, so
+-    // the launcher never loses access to it regardless of configuration.
+-    list.append({ "modrinth", "Modrinth", BuildConfig.MODRINTH_PROD_URL, "ModrinthPacks" });
++QList<ModrinthUserInstance> loadUserModrinthInstances()
++{
++    QList<ModrinthUserInstance> list;
++
++    const QString raw = APPLICATION->settings()->get(kSettingKey).toString();
++    const QJsonDocument doc = QJsonDocument::fromJson(raw.toUtf8());
++    if (!doc.isArray())
++        return list;
+ 
+-    const QString env = QProcessEnvironment::systemEnvironment().value("FREESM_MODRINTH_INSTANCES");
+-    const auto entries = env.split(';', Qt::SkipEmptyParts);
+-    for (const auto& entry : entries) {
+-        const int sep = entry.indexOf('|');
+-        if (sep <= 0)
++    for (const QJsonValue& value : doc.array()) {
++        const QJsonObject obj = value.toObject();
++        ModrinthUserInstance inst{ obj.value("name").toString().trimmed(), normalizeUrl(obj.value("url").toString()) };
++        if (inst.name.isEmpty() || inst.apiUrl.isEmpty())
+             continue;
++        list.append(inst);
++    }
+ 
+-        QString name = entry.left(sep).trimmed();
+-        QString url = entry.mid(sep + 1).trimmed();
+-        while (url.endsWith('/'))
+-            url.chop(1);
++    return list;
++}
++
++void saveUserModrinthInstances(const QList<ModrinthUserInstance>& instances)
++{
++    QJsonArray arr;
++    for (const auto& inst : instances) {
++        const QString name = inst.name.trimmed();
++        const QString url = normalizeUrl(inst.apiUrl);
+         if (name.isEmpty() || url.isEmpty())
+             continue;
+ 
+-        QString slug = slugify(name);
++        QJsonObject obj;
++        obj["name"] = name;
++        obj["url"] = url;
++        arr.append(obj);
++    }
++
++    APPLICATION->settings()->set(kSettingKey, QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)));
++}
++
++QList<ModrinthInstance> modrinthInstances()
++{
++    QList<ModrinthInstance> list;
++
++    // The public modrinth.com backend is always present and always first.
++    const ModrinthInstance def = defaultModrinthInstance();
++    list.append(def);
++
++    // Keep ids/cache namespaces distinct from each other and the public instance:
++    // a colliding slug would make two tabs share one on-disk metadata cache.
++    QSet<QString> usedSlugs{ slugify(def.name) };
++    for (const auto& user : loadUserModrinthInstances()) {
++        QString slug = slugify(user.name);
+         if (slug.isEmpty())
+             slug = QString::number(list.size());
+ 
+-        // Keep ids/cache namespaces distinct from the built-in public instance.
+-        list.append({ "modrinth-" + slug, name, url, "ModrinthPacks-" + slug });
++        const QString baseSlug = slug;
++        for (int suffix = 2; usedSlugs.contains(slug); ++suffix)
++            slug = baseSlug + "-" + QString::number(suffix);
++        usedSlugs.insert(slug);
++
++        list.append({ "modrinth-" + slug, user.name, user.apiUrl, "ModrinthPacks-" + slug });
+     }
+ 
+     return list;
+ }
+ 
+-const QList<ModrinthInstance>& modrinthInstances()
+-{
+-    static const QList<ModrinthInstance> instances = buildInstances();
+-    return instances;
+-}
+-
+-const ModrinthInstance& defaultModrinthInstance()
++ModrinthInstance defaultModrinthInstance()
+ {
+-    return modrinthInstances().first();
++    return { "modrinth", "Modrinth", BuildConfig.MODRINTH_PROD_URL, "ModrinthPacks" };
+ }
+diff --git a/launcher/modplatform/modrinth/ModrinthInstances.h b/launcher/modplatform/modrinth/ModrinthInstances.h
+--- a/launcher/modplatform/modrinth/ModrinthInstances.h
++++ b/launcher/modplatform/modrinth/ModrinthInstances.h
+@@ -14,7 +14,7 @@
+  * `id` / `metaEntryBase` must be unique per instance: the former keys the
+  * provider tab, the latter namespaces the on-disk metadata/icon cache. Two
+  * instances sharing either would collide (a project id means different things
+- * on different backends).
++ * on different backends). Both are derived from the display name.
+  */
+ struct ModrinthInstance {
+     QString id;
+@@ -24,15 +24,35 @@
+ };
+ 
+ /**
+- * All configured Modrinth instances.
++ * A user-configured extra backend, as edited in the settings page.
+  *
+- * Index 0 is always the public modrinth.com backend. Additional instances are
+- * parsed once from the `FREESM_MODRINTH_INSTANCES` environment variable, whose
+- * value is a list of `Name|https://host/v2` entries separated by `;`, e.g.
++ * Only the human-facing fields are stored; the stable `id`/`metaEntryBase` are
++ * derived from the name when these are materialised into ModrinthInstance
++ * entries (see modrinthInstances()).
++ */
++struct ModrinthUserInstance {
++    QString name;
++    QString apiUrl;
++};
++
++/**
++ * All configured Modrinth instances.
+  *
+- *     FREESM_MODRINTH_INSTANCES="Home|http://nix-modrinth.ts.net:8000/v2"
++ * Index 0 is always the public modrinth.com backend, so the launcher never
++ * loses access to it regardless of configuration. The rest come from the user's
++ * configured extra instances (see loadUserModrinthInstances()). Rebuilt from
++ * settings on every call so edits made in the settings page take effect the next
++ * time a download dialog is opened, without a restart.
+  */
+-const QList<ModrinthInstance>& modrinthInstances();
++QList<ModrinthInstance> modrinthInstances();
+ 
+ /** The public modrinth.com instance (index 0 of modrinthInstances()). */
+-const ModrinthInstance& defaultModrinthInstance();
++ModrinthInstance defaultModrinthInstance();
++
++/**
++ * The user-configured extra instances, loaded from / saved to application
++ * settings. The settings page reads and writes these; modrinthInstances()
++ * layers them on top of the built-in public backend.
++ */
++QList<ModrinthUserInstance> loadUserModrinthInstances();
++void saveUserModrinthInstances(const QList<ModrinthUserInstance>& instances);
+diff --git a/launcher/ui/pages/global/ModrinthInstancesPage.cpp b/launcher/ui/pages/global/ModrinthInstancesPage.cpp
+new file mode 100644
+--- /dev/null
++++ b/launcher/ui/pages/global/ModrinthInstancesPage.cpp
+@@ -0,0 +1,105 @@
++// SPDX-License-Identifier: GPL-3.0-only
++
++#include "ModrinthInstancesPage.h"
++#include "ui_ModrinthInstancesPage.h"
++
++#include <QHeaderView>
++#include <QTableWidgetItem>
++
++#include <algorithm>
++#include <functional>
++
++#include "modplatform/modrinth/ModrinthInstances.h"
++
++ModrinthInstancesPage::ModrinthInstancesPage(QWidget* parent) : QWidget(parent), ui(new Ui::ModrinthInstancesPage)
++{
++    ui->setupUi(this);
++
++    ui->instancesTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Interactive);
++    ui->instancesTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
++    ui->instancesTable->setColumnWidth(0, 180);
++
++    connect(ui->addButton, &QPushButton::clicked, this, &ModrinthInstancesPage::addInstance);
++    connect(ui->removeButton, &QPushButton::clicked, this, &ModrinthInstancesPage::removeSelected);
++    connect(ui->instancesTable, &QTableWidget::itemSelectionChanged, this, &ModrinthInstancesPage::updateButtonStates);
++
++    loadSettings();
++    updateButtonStates();
++}
++
++ModrinthInstancesPage::~ModrinthInstancesPage()
++{
++    delete ui;
++}
++
++QIcon ModrinthInstancesPage::icon() const
++{
++    auto icon = QIcon::fromTheme("worlds");
++    if (icon.isNull())
++        icon = QIcon::fromTheme("server");
++    return icon;
++}
++
++void ModrinthInstancesPage::loadSettings()
++{
++    ui->instancesTable->setRowCount(0);
++    for (const auto& inst : loadUserModrinthInstances())
++        appendRow(inst.name, inst.apiUrl);
++}
++
++void ModrinthInstancesPage::appendRow(const QString& name, const QString& url)
++{
++    const int row = ui->instancesTable->rowCount();
++    ui->instancesTable->insertRow(row);
++    ui->instancesTable->setItem(row, 0, new QTableWidgetItem(name));
++    ui->instancesTable->setItem(row, 1, new QTableWidgetItem(url));
++}
++
++void ModrinthInstancesPage::addInstance()
++{
++    appendRow(QString(), QString());
++    const int row = ui->instancesTable->rowCount() - 1;
++    ui->instancesTable->setCurrentCell(row, 0);
++    ui->instancesTable->editItem(ui->instancesTable->item(row, 0));
++}
++
++void ModrinthInstancesPage::removeSelected()
++{
++    // Collect distinct rows first, then drop them top-down so earlier removals
++    // don't shift the indices of the ones still to go.
++    QList<int> rows;
++    for (auto* item : ui->instancesTable->selectedItems())
++        if (!rows.contains(item->row()))
++            rows.append(item->row());
++
++    std::sort(rows.begin(), rows.end(), std::greater<int>());
++    for (int row : rows)
++        ui->instancesTable->removeRow(row);
++}
++
++void ModrinthInstancesPage::updateButtonStates()
++{
++    ui->removeButton->setEnabled(!ui->instancesTable->selectedItems().isEmpty());
++}
++
++bool ModrinthInstancesPage::apply()
++{
++    QList<ModrinthUserInstance> instances;
++    for (int row = 0; row < ui->instancesTable->rowCount(); ++row) {
++        auto* nameItem = ui->instancesTable->item(row, 0);
++        auto* urlItem = ui->instancesTable->item(row, 1);
++        const QString name = nameItem ? nameItem->text().trimmed() : QString();
++        const QString url = urlItem ? urlItem->text().trimmed() : QString();
++        // saveUserModrinthInstances() drops entries missing a name or URL, so
++        // half-filled rows are simply ignored rather than rejected.
++        instances.append({ name, url });
++    }
++
++    saveUserModrinthInstances(instances);
++    return true;
++}
++
++void ModrinthInstancesPage::retranslate()
++{
++    ui->retranslateUi(this);
++}
+diff --git a/launcher/ui/pages/global/ModrinthInstancesPage.h b/launcher/ui/pages/global/ModrinthInstancesPage.h
+new file mode 100644
+--- /dev/null
++++ b/launcher/ui/pages/global/ModrinthInstancesPage.h
+@@ -0,0 +1,40 @@
++// SPDX-License-Identifier: GPL-3.0-only
++//
++// Settings page for managing extra Modrinth-API backends browsed alongside the
++// public modrinth.com instance (see modplatform/modrinth/ModrinthInstances.h).
++
++#pragma once
++
++#include <QWidget>
++
++#include "ui/pages/BasePage.h"
++
++namespace Ui {
++class ModrinthInstancesPage;
++}
++
++class ModrinthInstancesPage : public QWidget, public BasePage {
++    Q_OBJECT
++
++   public:
++    explicit ModrinthInstancesPage(QWidget* parent = nullptr);
++    ~ModrinthInstancesPage() override;
++
++    QString displayName() const override { return tr("Modrinth Instances"); }
++    QIcon icon() const override;
++    QString id() const override { return "modrinth-instances"; }
++    QString helpPage() const override { return "Mod-platform"; }
++    bool apply() override;
++    void retranslate() override;
++
++   private slots:
++    void addInstance();
++    void removeSelected();
++    void updateButtonStates();
++
++   private:
++    void loadSettings();
++    void appendRow(const QString& name, const QString& url);
++
++    Ui::ModrinthInstancesPage* ui;
++};
+diff --git a/launcher/ui/pages/global/ModrinthInstancesPage.ui b/launcher/ui/pages/global/ModrinthInstancesPage.ui
+new file mode 100644
+--- /dev/null
++++ b/launcher/ui/pages/global/ModrinthInstancesPage.ui
+@@ -0,0 +1,102 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<ui version="4.0">
++ <class>ModrinthInstancesPage</class>
++ <widget class="QWidget" name="ModrinthInstancesPage">
++  <property name="geometry">
++   <rect>
++    <x>0</x>
++    <y>0</y>
++    <width>640</width>
++    <height>480</height>
++   </rect>
++  </property>
++  <layout class="QVBoxLayout" name="verticalLayout">
++   <property name="leftMargin">
++    <number>0</number>
++   </property>
++   <property name="topMargin">
++    <number>0</number>
++   </property>
++   <property name="rightMargin">
++    <number>0</number>
++   </property>
++   <property name="bottomMargin">
++    <number>0</number>
++   </property>
++   <item>
++    <widget class="QLabel" name="descriptionLabel">
++     <property name="text">
++      <string>Browse extra Modrinth-compatible backends (for example a self-hosted Labrinth server) alongside the public one. Each instance appears as its own tab in the mod and resource download dialogs.
++
++Enter the full API base URL, including the version path — for example &lt;code&gt;https://api.modrinth.com/v2&lt;/code&gt;.</string>
++     </property>
++     <property name="textFormat">
++      <enum>Qt::RichText</enum>
++     </property>
++     <property name="wordWrap">
++      <bool>true</bool>
++     </property>
++    </widget>
++   </item>
++   <item>
++    <widget class="QTableWidget" name="instancesTable">
++     <property name="selectionBehavior">
++      <enum>QAbstractItemView::SelectRows</enum>
++     </property>
++     <property name="columnCount">
++      <number>2</number>
++     </property>
++     <attribute name="horizontalHeaderStretchLastSection">
++      <bool>true</bool>
++     </attribute>
++     <attribute name="verticalHeaderVisible">
++      <bool>false</bool>
++     </attribute>
++     <column>
++      <property name="text">
++       <string>Name</string>
++      </property>
++     </column>
++     <column>
++      <property name="text">
++       <string>API URL</string>
++      </property>
++     </column>
++    </widget>
++   </item>
++   <item>
++    <layout class="QHBoxLayout" name="buttonLayout">
++     <item>
++      <widget class="QPushButton" name="addButton">
++       <property name="text">
++        <string>&amp;Add</string>
++       </property>
++      </widget>
++     </item>
++     <item>
++      <widget class="QPushButton" name="removeButton">
++       <property name="text">
++        <string>&amp;Remove</string>
++       </property>
++      </widget>
++     </item>
++     <item>
++      <spacer name="buttonSpacer">
++       <property name="orientation">
++        <enum>Qt::Horizontal</enum>
++       </property>
++       <property name="sizeHint" stdset="0">
++        <size>
++         <width>40</width>
++         <height>20</height>
++        </size>
++       </property>
++      </spacer>
++     </item>
++    </layout>
++   </item>
++  </layout>
++ </widget>
++ <resources/>
++ <connections/>
++</ui>
+diff --git a/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.cpp b/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.cpp
+--- a/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.cpp
++++ b/launcher/ui/pages/modplatform/modrinth/ModrinthResourcePages.cpp
+@@ -52,8 +52,9 @@
+ // Must stay function-local. As a namespace-scope object its initializer would run
+ // during static init, and defaultModrinthInstance() reads BuildConfig — a global
+ // in another translation unit, so the relative init order is unspecified. Losing
+-// that race reads an empty MODRINTH_PROD_URL, which modrinthInstances() then
+-// caches for the life of the process, leaving every tab with an empty base URL.
++// that race would seed this slot with an empty MODRINTH_PROD_URL. As a
++// function-local static it is instead initialised on first use, long after
++// BuildConfig is ready.
+ ModrinthInstance& pendingInstanceRef()
+ {
+     static ModrinthInstance inst = defaultModrinthInstance();

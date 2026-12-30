@@ -277,17 +277,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1784349204,
-        "narHash": "sha256-tMk4e7/7bQylhnFFusyiF17ckb2bYnbwndM5JkFRCWE=",
-        "owner": "wongcallum",
+        "lastModified": 1783942025,
+        "narHash": "sha256-FPBifWh/1hOhUpEl+eoB685T9lP5lSA9FQHQeFBJu24=",
+        "owner": "FreesmTeam",
         "repo": "FreesmLauncher",
-        "rev": "616e09203e258d2e803d002bb3ba1660e1da0525",
+        "rev": "6d415912b11792ff0bf8c966bf8b819585862bed",
         "type": "github"
       },
       "original": {
-        "owner": "wongcallum",
-        "ref": "multi-modrinth",
+        "owner": "FreesmTeam",
         "repo": "FreesmLauncher",
+        "rev": "6d415912b11792ff0bf8c966bf8b819585862bed",
         "type": "github"
       }
     },
@@ -500,16 +500,15 @@
         ]
       },
       "locked": {
-        "lastModified": 1796038488,
-        "narHash": "sha256-CyQENZWD5XNB1CFOTTD0j57kUT3pFQ5sSrSoecjV5r8=",
-        "owner": "wongcallum",
+        "lastModified": 1794934972,
+        "narHash": "sha256-WoO2+15zPEGGnz8ZfDgW3qZzDS62UiUVMufvz9R2IKQ=",
+        "owner": "maralorn",
         "repo": "nix-output-monitor",
-        "rev": "a8386f8d2e8bd7f65e99b7c6a035eb21ee0a61fb",
+        "rev": "432a33fc9ec3b2b4a295e0f7b3a5fddbc061c0c7",
         "type": "github"
       },
       "original": {
-        "owner": "wongcallum",
-        "ref": "feat/program-status",
+        "owner": "maralorn",
         "repo": "nix-output-monitor",
         "type": "github"
       }

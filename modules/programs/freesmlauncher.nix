@@ -3,7 +3,14 @@
   flake.modules.nixos.freesmlauncher =
     { pkgs, lib, ... }:
     {
-      nixpkgs.overlays = [ inputs.freesmlauncher.overlays.default ];
+      nixpkgs.overlays = [
+        inputs.freesmlauncher.overlays.default
+        (_final: prev: {
+          freesmlauncher-unwrapped = prev.freesmlauncher-unwrapped.overrideAttrs (old: {
+            patches = (old.patches or [ ]) ++ inputs.self.forest.freesmlauncher.patches;
+          });
+        })
+      ];
 
       environment.systemPackages = [
         # workaround: freesmlauncher-java-paths
