@@ -13,9 +13,7 @@
         notify = false;
         # workaround: nix-monitored-completions
         package = pkgs.nix-monitored.overrideAttrs (old: {
-          patches = (old.patches or [ ]) ++ [
-            ../patches/nix-monitored-completions.patch
-          ];
+          patches = (old.patches or [ ]) ++ inputs.self.forest.nix-monitored.patches;
         });
       };
     };

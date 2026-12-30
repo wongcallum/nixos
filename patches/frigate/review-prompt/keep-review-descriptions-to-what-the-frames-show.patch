@@ -1,8 +1,14 @@
+From: Callum Wong <mail@callumwong.com>
+Date: Thu, 31 Dec 2026 00:33:06 +1100
+Subject: Keep review descriptions to what the frames show
+
+Also read activity_context_prompt from the environment, and drop the
+minimum lengths that pad the scene and shortSummary.
+---
 diff --git a/frigate/config/camera/review.py b/frigate/config/camera/review.py
-index f267f46..cc091f1 100644
 --- a/frigate/config/camera/review.py
 +++ b/frigate/config/camera/review.py
-@@ -3,6 +3,7 @@ from enum import Enum
+@@ -3,6 +3,7 @@
  from pydantic import Field, field_validator
  
  from ..base import FrigateBaseModel
@@ -10,7 +16,7 @@ index f267f46..cc091f1 100644
  
  __all__ = ["ReviewConfig", "DetectionsConfig", "AlertsConfig", "ImageSourceEnum"]
  
-@@ -138,7 +139,7 @@ class GenAIReviewConfig(FrigateBaseModel):
+@@ -138,7 +139,7 @@
          description="Preferred language to request from the GenAI provider for generated responses.",
          default=None,
      )
@@ -20,10 +26,9 @@ index f267f46..cc091f1 100644
  - Known/verified people in any zone at any time
  - People with pets in residential areas
 diff --git a/frigate/data_processing/post/types.py b/frigate/data_processing/post/types.py
-index 3698e99..7e87172 100644
 --- a/frigate/data_processing/post/types.py
 +++ b/frigate/data_processing/post/types.py
-@@ -15,7 +15,6 @@ class ReviewMetadata(BaseModel):
+@@ -15,7 +15,6 @@
          description="Enumerate the significant observations across all frames, in chronological order.",
      )
      scene: str = Field(
@@ -31,7 +36,7 @@ index 3698e99..7e87172 100644
          max_length=600,
          description="A chronological narrative of what happens from start to finish, drawing directly from the items in observations.",
      )
-@@ -24,9 +23,8 @@ class ReviewMetadata(BaseModel):
+@@ -24,9 +23,8 @@
          description="Title for the activity.",
      )
      shortSummary: str = Field(
@@ -44,10 +49,9 @@ index 3698e99..7e87172 100644
      confidence: float = Field(
          ge=0.0,
 diff --git a/frigate/genai/prompts.py b/frigate/genai/prompts.py
-index 3304560..00502c2 100644
 --- a/frigate/genai/prompts.py
 +++ b/frigate/genai/prompts.py
-@@ -64,21 +64,23 @@ Describe the scene based on observable actions and movements, evaluate the activ
+@@ -64,21 +64,23 @@
  
  When forming your description:
  - **Treat "Objects in Scene" as the list of tracked subjects to describe.** Do not introduce additional people or vehicles that are not present in this list. You may freely reference other items, surfaces, and environmental details visible in the frames when describing what the listed subjects are doing.

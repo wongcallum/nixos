@@ -1,0 +1,7 @@
+url = "https://github.com/ners/nix-monitored"
+base = "5e2f9523e595c13d698ef06b6818454e18e6f940"
+track = "manual"
+patched = "sha256:2b4fb7e8ca9e2ac3df3e79291be5516fcea7708ba265fef65a3a7d2e251a3659"
+
+[[series]]
+name = "completions"

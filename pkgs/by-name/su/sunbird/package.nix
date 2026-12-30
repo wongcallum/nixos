@@ -30,7 +30,7 @@ let
     inherit src;
 
     # workaround: sunbird-window-background
-    patches = [ ./window-background.patch ];
+    inherit (inputs.self.forest.sunbird) patches;
 
     cargoLock = {
       lockFile = "${src}/Cargo.lock";

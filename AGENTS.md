@@ -57,6 +57,10 @@ Every local workaround for an upstream problem (patches, overlays, `overrideAttr
 - **Checking:** `scripts/workarounds.sh` lists them by urgency. For `manual` ones, follow `.agents/skills/check-workarounds/SKILL.md`.
 - **Removing:** delete the marked code and its entry. The `workarounds` flake check fails once a `fixed` check holds or an entry marks no code.
 
+### Patches
+
+`patches/` is a morimori forest, read through `inputs.self.forest`. Change patches with the `morimori` CLI from the dev shell, not by hand: Nix refuses a project whose files don't match its manifest.
+
 ### nixpkgs patches
 
 Prefer cherry-picking an upstream fix: add its PR or commit to `scripts/patch-nixpkgs.sh` and run it locally. Use a local overlay only when that isn't possible.

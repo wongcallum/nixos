@@ -1,8 +1,12 @@
+From: Callum Wong <mail@callumwong.com>
+Date: Thu, 31 Dec 2026 00:33:00 +1100
+Subject: Pass completion requests straight to nix
+
+---
 diff --git a/monitored.cc b/monitored.cc
-index 7d1ef6c..d0f6e1d 100644
 --- a/monitored.cc
 +++ b/monitored.cc
-@@ -192,6 +192,13 @@ int main(int argc, char* argv[])
+@@ -221,6 +221,13 @@
  	// Defer to Nix early if we're not in an interactive shell or if the user
  	// asks for it
  	auto const nix_monitor = view_env("NIX_MONITOR");

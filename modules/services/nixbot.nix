@@ -130,7 +130,7 @@ in
 
             # workaround: nixbot-eval-options
             packages.nixbot = options.services.nixbot.packages.nixbot.default.overridePythonAttrs (old: {
-              patches = (old.patches or [ ]) ++ [ ../../patches/nixbot-eval-nix-options.patch ];
+              patches = (old.patches or [ ]) ++ inputs.self.forest.nixbot.patches;
               patchFlags = [ "-p2" ];
             });
 

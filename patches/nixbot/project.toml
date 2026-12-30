@@ -1,0 +1,7 @@
+url = "https://github.com/Mic92/nixbot"
+base = "21b4bfd2c669e576d98c4ebe7587671d1c4c59fc"
+track = "manual"
+patched = "sha256:1e926b8763879be906668c15e637882ba613dd31a8ff2f75cb1599989f9ccf6d"
+
+[[series]]
+name = "eval-nix-options"

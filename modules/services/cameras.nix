@@ -331,17 +331,9 @@ in
           frigateSettings config.services.llama-cpp.settings.port
         );
         # workaround: frigate-review-prompt
-        frigateVersion = "0.18.2";
-        patchedSrc = pkgs.applyPatches {
-          name = "frigate-${frigateVersion}-patched";
-          src = pkgs.fetchFromGitHub {
-            owner = "blakeblackshear";
-            repo = "frigate";
-            rev = "v${frigateVersion}";
-            hash = "sha256-uu+TCH5QW6OZhPyA/QiORnqIsVxT+h3FDocv1K/cDNk=";
-          };
-          patches = [ ../../patches/frigate-review-prompt.patch ];
-        };
+        inherit (inputs.self.forest) frigate;
+        frigateVersion = lib.removePrefix "v" frigate.label;
+        patchedSrc = frigate.tree pkgs;
         patchedFiles = [
           "frigate/config/camera/review.py"
           "frigate/genai/prompts.py"

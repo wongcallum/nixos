@@ -85,6 +85,11 @@
       url = "github:wongcallum/adbpool";
       inputs.nixpkgs.follows = "unstable-upstream";
     };
+    # Not github:, because it fails with my access token.
+    morimori = {
+      url = "git+https://github.com/fourteen-orphans/morimori";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     bootvine = {
       url = "git+https://codeberg.org/wvhulle/bootvine";
       inputs = {

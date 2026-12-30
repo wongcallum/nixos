@@ -53,7 +53,7 @@ in
     frigate-review-prompt = {
       upstream = "not filed";
       done = "Frigate's review description prompt no longer asks for the most likely activity or every arrival and departure, and its schema no longer forces shortSummary to at least 70 characters";
-      cleanup = "delete patches/frigate-review-prompt.patch, move the writing rules back into the cameras/frigate-activity-context secret if still needed, return to the stable-tensorrt tag, and pass activity_context_prompt in some other way (upstream substitutes {FRIGATE_*} only in some fields)";
+      cleanup = "run `morimori project remove frigate`, move the writing rules back into the cameras/frigate-activity-context secret if still needed, return to the stable-tensorrt tag, and pass activity_context_prompt in some other way (upstream substitutes {FRIGATE_*} only in some fields)";
     };
 
     kdeconnect-no-bluetooth = {
@@ -76,7 +76,7 @@ in
     nix-monitored-completions = {
       upstream = "not filed; open a PR at https://github.com/ners/nix-monitored";
       done = "the locked nix-monitored hands completion requests (NIX_GET_COMPLETIONS) straight to nix";
-      cleanup = "delete patches/nix-monitored-completions.patch";
+      cleanup = "run `morimori project remove nix-monitored`";
       fixed = lib.hasInfix "NIX_GET_COMPLETIONS" (
         builtins.readFile "${inputs.nix-monitored}/monitored.cc"
       );
@@ -91,7 +91,7 @@ in
     nixbot-eval-options = {
       upstream = "not filed; https://github.com/Mic92/nixbot hard-codes --check-cache-status and leaves EvalSettings.extra_args unset";
       done = "upstream nixbot can pass nix options or extra arguments to nix-eval-jobs, or turn off --check-cache-status";
-      cleanup = "delete patches/nixbot-eval-nix-options.patch and move NIXBOT_EVAL_EXTRA_NIX_OPTIONS to the upstream option";
+      cleanup = "run `morimori project remove nixbot` and move NIXBOT_EVAL_EXTRA_NIX_OPTIONS to the upstream option";
     };
 
     pkexec-display-forwarding = {
@@ -117,6 +117,7 @@ in
     sunbird-window-background = {
       upstream = "not filed";
       done = "Sunbird supports --window-background in themes";
+      cleanup = "run `morimori project remove sunbird`";
     };
 
     tuned-ppd-no-turbo = {

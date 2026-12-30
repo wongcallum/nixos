@@ -1,0 +1,9 @@
+url = "https://github.com/blakeblackshear/frigate"
+base = "cfa08c56b23d23280c3d0a218e5a43182c97445b"
+label = "v0.18.2"
+track = "tags"
+tags = "v*"
+patched = "sha256:bd051073003b270d4201f388b6d26f1c0e9f23d83e3c30b2e2f2f9d3a16a38fc"
+
+[[series]]
+name = "review-prompt"

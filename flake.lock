@@ -416,6 +416,26 @@
         "type": "github"
       }
     },
+    "morimori": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798636997,
+        "narHash": "sha256-W25TiVG1951LFni+UAxIYHQYk/SW4bLGnQJmGmVvPZk=",
+        "ref": "refs/heads/master",
+        "rev": "2399ee7a070181d151efd5129fb9ee96d3921390",
+        "revCount": 91,
+        "type": "git",
+        "url": "https://github.com/fourteen-orphans/morimori"
+      },
+      "original": {
+        "type": "git",
+        "url": "https://github.com/fourteen-orphans/morimori"
+      }
+    },
     "nix-discord-rpc": {
       "inputs": {
         "nixpkgs": [
@@ -646,6 +666,7 @@
         "import-tree": "import-tree_2",
         "llm-agents": "llm-agents",
         "microvm": "microvm",
+        "morimori": "morimori",
         "nix-discord-rpc": "nix-discord-rpc",
         "nix-monitored": "nix-monitored",
         "nix-output-monitor": "nix-output-monitor",

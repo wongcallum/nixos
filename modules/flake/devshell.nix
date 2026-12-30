@@ -9,6 +9,7 @@ let
         (pkgs.writeShellScriptBin "deploy" ''
           exec ${pkgs.deploy-rs}/bin/deploy --skip-checks "$@"
         '')
+        inputs.morimori.packages.${pkgs.stdenv.hostPlatform.system}.default
         pkgs.nixfmt-tree
         pkgs.nixos-anywhere
         inputs.nix-secrets.packages.${pkgs.stdenv.hostPlatform.system}.nix-secrets

@@ -87,6 +87,23 @@ nix-secrets rekey --flake .#{{host}}
 
 Commit the secrets repo, then run `nix flake update secrets`.
 
+## Patch other software
+
+`patches/` is a [morimori](https://github.com/fourteen-orphans/morimori) forest, with one project per upstream. From the dev shell, in `patches/`:
+
+```bash
+morimori clone {{project}} --path {{dir}} # commit on the series' branch, then:
+morimori export {{dir}}
+```
+
+nix-monitored, nixbot and Sunbird are pinned by `flake.lock`. If a patch stops applying after an update, move its project to the locked commit:
+
+```bash
+morimori sync {{project}} --to {{rev}}
+```
+
+Frigate's version comes from the forest, so `morimori sync frigate` updates both the patched files and the container image.
+
 ## Patch nixpkgs
 
 ```bash
