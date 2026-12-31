@@ -76,9 +76,8 @@
       url = "github:wongcallum/cryptomatord";
       inputs.nixpkgs.follows = "unstable";
     };
-    # Pinned to the base of its patches.
     freesmlauncher = {
-      url = "github:FreesmTeam/FreesmLauncher/8dc1f1051f8268a6161f4d9a24f18eb508068417";
+      url = "github:FreesmTeam/FreesmLauncher";
       inputs.nixpkgs.follows = "unstable";
     };
     llm-agents.url = "github:numtide/llm-agents.nix";
