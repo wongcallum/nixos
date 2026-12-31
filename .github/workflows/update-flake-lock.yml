@@ -23,29 +23,34 @@ jobs:
       - name: Rebase patched nixpkgs
         env:
           GITHUB_TOKEN: ${{ secrets.NIXPKGS_PAT }}
-        shell: bash -e -o pipefail {0}
         run: |
-          {
-            nix flake update unstable-upstream
-            ./scripts/patch-nixpkgs.sh
-          } 2>&1 | tee /tmp/flake-update.log
-          changes=$(grep -A2 "Updated input" /tmp/flake-update.log | grep -v '^--$' || true)
-          {
-            echo "PATCHED_NIXPKGS_CHANGES<<PATCHED_NIXPKGS_EOF"
-            echo "$changes"
-            echo "PATCHED_NIXPKGS_EOF"
-          } >> "$GITHUB_ENV"
+          nix flake update unstable-upstream
+          ./scripts/patch-nixpkgs.sh
 
-      - uses: DeterminateSystems/update-flake-lock@main
+      - name: Update flake.lock and patches
+        shell: bash
+        run: |
+          nix flake update
+          patches=$(./scripts/sync-patches.sh)
+          inputs=$(jq -nr --slurpfile old <(git show HEAD:flake.lock) --slurpfile new flake.lock '
+            def revs: .nodes as $nodes | $nodes[.root].inputs | map_values($nodes[.].locked.rev[:9]);
+            ($old[0] | revs) as $old | $new[0] | revs | to_entries[]
+            | select(.value != $old[.key])
+            | "- `\(.key)`: `\($old[.key])` → `\(.value)`"
+          ')
+          printf '### Inputs\n\n%s\n\n### Patches\n\n%s\n' \
+            "${inputs:-No changes.}" "${patches:-No changes.}" | tee "$RUNNER_TEMP/pr-body.md"
+
+      # Not DeterminateSystems/update-flake-lock, which would update held-back inputs again.
+      - uses: peter-evans/create-pull-request@v8
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          pr-title: "chore: update flake.lock"
-          pr-labels: |
+          # nixbot matches this branch name.
+          branch: update_flake_lock_action
+          delete-branch: true
+          author: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+          title: "chore: update flake.lock"
+          commit-message: "chore: update flake.lock"
+          labels: |
             dependencies
             automated
-          commit-msg: "chore: update flake.lock"
-          pr-body: |
-            ```
-            {{ env.GIT_COMMIT_MESSAGE }}
-            {{ env.PATCHED_NIXPKGS_CHANGES }}
-            ```
+          body-path: ${{ runner.temp }}/pr-body.md
