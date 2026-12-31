@@ -90,12 +90,6 @@
       url = "git+https://github.com/fourteen-orphans/morimori";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    bootvine = {
-      url = "git+https://codeberg.org/wvhulle/bootvine";
-      inputs = {
-        nixpkgs.follows = "unstable";
-      };
-    };
   };
 
   outputs =
