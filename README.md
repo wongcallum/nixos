@@ -96,7 +96,7 @@ morimori clone {{project}} --path {{dir}} # commit on the series' branch, then:
 morimori export {{dir}}
 ```
 
-nix-monitored, nix-output-monitor, nixbot and Sunbird are pinned by `flake.lock`. If a patch stops applying after an update, move its project to the locked commit:
+nix-monitored, nix-output-monitor, nixbot, Sunbird and T3 Code are pinned by `flake.lock`. If a patch stops applying after an update, move its project to the locked commit:
 
 ```bash
 morimori sync {{project}} --to {{rev}}

@@ -7,7 +7,13 @@
           let
             agents = inputs.llm-agents.packages.${final.stdenv.hostPlatform.system};
           in
-          agents.t3code.override { providerPackages = [ agents.claude-code ]; };
+          agents.t3code.override {
+            providerPackages = [ agents.claude-code ];
+            # workaround: t3code-setup-token-limits
+            t3code-unwrapped = agents.t3code.unwrapped.overrideAttrs (old: {
+              patches = (old.patches or [ ]) ++ inputs.self.forest.t3code.patches;
+            });
+          };
         t3code-desktop =
           let
             unwrapped = inputs.llm-agents.packages.${final.stdenv.hostPlatform.system}.t3code-desktop.override {

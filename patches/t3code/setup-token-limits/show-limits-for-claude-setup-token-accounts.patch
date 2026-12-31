@@ -1,0 +1,345 @@
+From: Koushik <koushikyemula@gmail.com>
+Date: Thu, 31 Dec 2026 01:48:30 +0000
+Subject: Show limits for Claude setup-token accounts
+
+`claude setup-token` credentials lack the profile scope, so the usage
+probe cannot read their limits. T3 Code marked those accounts
+unsupported, which also dropped the readings streamed during turns.
+
+- Treat the probe of a setup token as failed, not unsupported, so
+  streamed readings are kept
+- Read every window in rate_limit_info.unifiedWindows, since the
+  top-level utilization is usually absent for these accounts
+- Let such a reading clear a failed probe
+
+Upstream PR 24128 at c2049f6980682a0c6d30fb822c9073d2813a327e, without
+its docs change, which does not apply to v0.1.18.
+---
+diff --git a/apps/server/src/provider/ClaudeProvider.ts b/apps/server/src/provider/ClaudeProvider.ts
+--- a/apps/server/src/provider/ClaudeProvider.ts
++++ b/apps/server/src/provider/ClaudeProvider.ts
+@@ -1067,10 +1067,12 @@
+       ? yield* recordClaudeUsageResponse(scopedLimitNames, {
+           response: capabilities.usage,
+           checkedAt: usageCheckedAt,
++          tokenSource: capabilities.tokenSource,
+         })
+       : claudeUsageResponseToLimits({
+           response: capabilities.usage,
+           checkedAt: usageCheckedAt,
++          tokenSource: capabilities.tokenSource,
+         }).limits;
+   const resetCredits =
+     resolveResetCredits &&
+diff --git a/apps/server/src/provider/Drivers/ClaudeDriver.ts b/apps/server/src/provider/Drivers/ClaudeDriver.ts
+--- a/apps/server/src/provider/Drivers/ClaudeDriver.ts
++++ b/apps/server/src/provider/Drivers/ClaudeDriver.ts
+@@ -392,6 +392,7 @@
+       const usageLimits = yield* recordClaudeUsageResponse(scopedLimitNames, {
+         response: capabilities.usage,
+         checkedAt: capabilities.usageCheckedAt ?? checkedAt,
++        tokenSource: capabilities.tokenSource,
+       });
+       // Reset credits need Claude's sign-in token, which T3 reads only with usage access.
+       const resetCredits =
+diff --git a/apps/server/src/provider/claudeUsageLimits.test.ts b/apps/server/src/provider/claudeUsageLimits.test.ts
+--- a/apps/server/src/provider/claudeUsageLimits.test.ts
++++ b/apps/server/src/provider/claudeUsageLimits.test.ts
+@@ -10,6 +10,7 @@
+     expect(
+       claudeUsageResponseToLimits({
+         checkedAt,
++        tokenSource: undefined,
+         response: {
+           rate_limits_available: true,
+           rate_limits: {
+@@ -65,6 +66,18 @@
+     });
+   });
+ 
++  it("waits for a streamed reading from a setup token the probe cannot read, not from an API key", () => {
++    const response = { rate_limits_available: false, rate_limits: null };
++    expect(
++      claudeUsageResponseToLimits({ checkedAt, response, tokenSource: "CLAUDE_CODE_OAUTH_TOKEN" })
++        .limits.unavailable?.reason,
++    ).toBe("probeFailed");
++    expect(
++      claudeUsageResponseToLimits({ checkedAt, response, tokenSource: "none" }).limits.unavailable
++        ?.reason,
++    ).toBe("unsupported");
++  });
++
+   const enterpriseResponse = {
+     rate_limits_available: true,
+     rate_limits: {
+@@ -94,12 +107,16 @@
+   };
+ 
+   it("maps the captured Enterprise budget precisely, preferring spend beside rolling windows", () => {
+-    expect(claudeUsageResponseToLimits({ checkedAt, response: enterpriseResponse }).limits).toEqual(
+-      {
++    expect(
++      claudeUsageResponseToLimits({
+         checkedAt,
+-        windows: [monthlyWindow],
+-      },
+-    );
++        response: enterpriseResponse,
++        tokenSource: undefined,
++      }).limits,
++    ).toEqual({
++      checkedAt,
++      windows: [monthlyWindow],
++    });
+     const response = {
+       ...enterpriseResponse,
+       rate_limits: {
+@@ -112,7 +129,9 @@
+         },
+       },
+     };
+-    expect(claudeUsageResponseToLimits({ checkedAt, response }).limits.windows).toEqual([
++    expect(
++      claudeUsageResponseToLimits({ checkedAt, response, tokenSource: undefined }).limits.windows,
++    ).toEqual([
+       {
+         id: "five_hour",
+         kind: "session",
+@@ -150,4 +169,75 @@
+       ],
+     });
+   });
++
++  it("reads every window from a setup-token event that has no top-level utilization", () => {
++    // Captured from `claude -p --output-format stream-json` under CLAUDE_CODE_OAUTH_TOKEN.
++    const event = {
++      status: "allowed",
++      rateLimitType: "five_hour",
++      unifiedWindows: {
++        five_hour: { utilization: 0.2, resetsAt: 1_792_759_800 },
++        seven_day: { utilization: 0.59, resetsAt: 1_792_760_400 },
++      },
++    } as const;
++    expect(claudeRateLimitEventToUpdate(event, noNames)).toEqual({
++      clearsProbeFailure: true,
++      windows: [
++        {
++          id: "five_hour",
++          kind: "session",
++          label: "Session",
++          usedPercent: 20,
++          windowDurationMins: 300,
++          resetsAt: "2026-10-23T12:50:00.000Z",
++        },
++        {
++          id: "seven_day",
++          kind: "weekly",
++          label: "Weekly",
++          usedPercent: 59,
++          windowDurationMins: 10080,
++          resetsAt: "2026-10-23T13:00:00.000Z",
++        },
++      ],
++    });
++  });
++
++  it("prefers the event's own window over the per-window snapshot, which can lag it", () => {
++    const event = {
++      status: "allowed",
++      rateLimitType: "five_hour",
++      utilization: 0.75,
++      resetsAt: 1_792_759_810,
++      unifiedWindows: {
++        five_hour: { utilization: 0.25, resetsAt: 1_792_759_800 },
++        seven_day: { utilization: 0.5, resetsAt: 1_792_760_400 },
++      },
++    } as const;
++    expect(
++      claudeRateLimitEventToUpdate(event, noNames)?.windows.map(({ id, usedPercent, resetsAt }) => [
++        id,
++        usedPercent,
++        resetsAt,
++      ]),
++    ).toEqual([
++      ["five_hour", 75, "2026-10-23T12:50:10.000Z"],
++      ["seven_day", 50, "2026-10-23T13:00:00.000Z"],
++    ]);
++  });
++
++  it("skips a malformed snapshot window and keeps the rest", () => {
++    const event = {
++      status: "allowed",
++      unifiedWindows: {
++        five_hour: { utilization: 0.3, resetsAt: 1_792_759_800 },
++        seven_day: { utilization: Number.NaN },
++        seven_day_overage_included: null,
++      },
++    } as never;
++    expect(claudeRateLimitEventToUpdate(event, noNames)).toMatchObject({
++      clearsProbeFailure: true,
++      windows: [{ id: "five_hour", usedPercent: 30 }],
++    });
++  });
+ });
+diff --git a/apps/server/src/provider/claudeUsageLimits.ts b/apps/server/src/provider/claudeUsageLimits.ts
+--- a/apps/server/src/provider/claudeUsageLimits.ts
++++ b/apps/server/src/provider/claudeUsageLimits.ts
+@@ -149,36 +149,76 @@
+ }
+ 
+ /** Stream utilization is 0-1. Drop unnamed overage buckets until probed to avoid unreconcilable rows. */
++function streamedWindow(
++  type: string,
++  utilization: number,
++  resetsAtSeconds: number | undefined,
++  names: ClaudeScopedLimitNames,
++): ServerProviderUsageWindow | undefined {
++  const usedPercent = utilization * 100;
++  const resetsAt = isoFromEpochSeconds(resetsAtSeconds);
++  if (type in WINDOWS) return makeWindow(type, usedPercent, resetsAt);
++  if (type === OVERAGE_INCLUDED_EVENT_TYPE && names.overageIncluded) {
++    return scopedWindow(names.overageIncluded, usedPercent, resetsAt);
++  }
++  return undefined;
++}
++
++// `unifiedWindows` is an `@internal` CLI field the SDK does not type. It is the
++// only reading a setup-token session gets, since top-level `utilization` is
++// usually absent there.
++const decodeUnifiedWindow = Schema.decodeUnknownOption(
++  Schema.Struct({ utilization: Schema.Finite, resetsAt: Schema.optional(Schema.Number) }),
++);
++
+ export function claudeRateLimitEventToUpdate(
+   info: SDKRateLimitInfo,
+   names: ClaudeScopedLimitNames,
+ ): ProviderUsageLimitsUpdate | undefined {
+-  const type: string | undefined = info.rateLimitType;
+-  if (!type || typeof info.utilization !== "number") {
+-    return undefined;
+-  }
+-  const usedPercent = info.utilization * 100;
+-  const resetsAt = isoFromEpochSeconds(info.resetsAt);
+-  if (type in WINDOWS) {
+-    return { windows: [makeWindow(type, usedPercent, resetsAt)] };
++  const windows = new Map<string, ServerProviderUsageWindow>();
++  const unified = (info as { readonly unifiedWindows?: unknown }).unifiedWindows;
++  if (typeof unified === "object" && unified !== null) {
++    for (const [type, raw] of Object.entries(unified)) {
++      const window = Option.getOrUndefined(decodeUnifiedWindow(raw));
++      const mapped = window && streamedWindow(type, window.utilization, window.resetsAt, names);
++      if (mapped) windows.set(mapped.id, mapped);
++    }
+   }
+-  if (type === OVERAGE_INCLUDED_EVENT_TYPE && names.overageIncluded) {
+-    return { windows: [scopedWindow(names.overageIncluded, usedPercent, resetsAt)] };
++  // The CLI drops a window from this snapshot once its reset passes, so a
++  // complete snapshot can lack the weekly window right after the week resets.
++  const complete = windows.size > 0;
++  // The CLI can skip refreshing its per-window snapshot for a response, so the
++  // event's own window is the newer reading.
++  if (info.rateLimitType && typeof info.utilization === "number") {
++    const mapped = streamedWindow(info.rateLimitType, info.utilization, info.resetsAt, names);
++    if (mapped) windows.set(mapped.id, mapped);
+   }
+-  return undefined;
++  if (windows.size === 0) return undefined;
++  return { windows: [...windows.values()], ...(complete ? { clearsProbeFailure: true } : {}) };
+ }
+ 
++// `claude setup-token` credentials cannot read limits through `get_usage`, but
++// their turns stream them.
++const SETUP_TOKEN_SOURCES = new Set([
++  "CLAUDE_CODE_OAUTH_TOKEN",
++  "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
++]);
++
+ /** get_usage percentages are already 0-100. */
+ export function claudeUsageResponseToLimits(input: {
+   readonly response: Pick<SDKControlGetUsageResponse, "rate_limits_available" | "rate_limits">;
+   readonly checkedAt: string;
++  readonly tokenSource: string | undefined;
+ }): { readonly limits: ServerProviderUsageLimits; readonly names: ClaudeScopedLimitNames } {
+   const { response, checkedAt } = input;
+   if (!response.rate_limits_available || !response.rate_limits) {
++    const setupToken =
++      !response.rate_limits_available && SETUP_TOKEN_SOURCES.has(input.tokenSource ?? "");
+     return {
+       limits: makeUnavailableUsageLimits({
+         checkedAt,
+-        reason: response.rate_limits_available ? "probeFailed" : "unsupported",
++        reason: response.rate_limits_available || setupToken ? "probeFailed" : "unsupported",
++        ...(setupToken ? { message: "Limits appear after this account's next turn." } : {}),
+       }),
+       names: { overageIncluded: undefined },
+     };
+diff --git a/apps/server/src/usage/cliproxyApi.ts b/apps/server/src/usage/cliproxyApi.ts
+--- a/apps/server/src/usage/cliproxyApi.ts
++++ b/apps/server/src/usage/cliproxyApi.ts
+@@ -394,6 +394,7 @@
+           usageLimits: claudeUsageResponseToLimits({
+             checkedAt,
+             response: { rate_limits_available: true, rate_limits: rateLimits },
++            tokenSource: undefined,
+           }).limits,
+         };
+       }),
+diff --git a/packages/contracts/src/providerUsageLimits.ts b/packages/contracts/src/providerUsageLimits.ts
+--- a/packages/contracts/src/providerUsageLimits.ts
++++ b/packages/contracts/src/providerUsageLimits.ts
+@@ -70,9 +70,14 @@
+ });
+ export type ServerProviderUsageLimits = typeof ServerProviderUsageLimits.Type;
+ 
+-/** Partial updates merge windows by id; omitted windows remain unchanged. */
++/**
++ * Partial updates merge windows by id; omitted windows remain unchanged.
++ * `clearsProbeFailure` marks an update carrying every window the provider
++ * currently reports, so it can stand in for a failed probe.
++ */
+ export const ProviderUsageLimitsUpdate = Schema.Struct({
+   windows: Schema.Array(ServerProviderUsageWindow),
++  clearsProbeFailure: Schema.optional(Schema.Boolean),
+ });
+ export type ProviderUsageLimitsUpdate = typeof ProviderUsageLimitsUpdate.Type;
+ 
+diff --git a/packages/provider-core/src/server/usageLimits.test.ts b/packages/provider-core/src/server/usageLimits.test.ts
+--- a/packages/provider-core/src/server/usageLimits.test.ts
++++ b/packages/provider-core/src/server/usageLimits.test.ts
+@@ -79,6 +79,15 @@
+       windows: [{ ...session, usedPercent: 55 }, weekly],
+     });
+   });
++
++  it("lets a complete update clear a failed probe but not an unsupported account", () => {
++    const failed = { ...published, unavailable: { reason: "probeFailed" as const } };
++    const unsupported = { checkedAt, windows: [], unavailable: { reason: "unsupported" as const } };
++    const update = { clearsProbeFailure: true, windows: [session, weekly] };
++    expect(applyUsageLimitsUpdate({ previous: failed, checkedAt, update })).toEqual(published);
++    expect(applyUsageLimitsUpdate({ previous: undefined, checkedAt, update })).toEqual(published);
++    expect(applyUsageLimitsUpdate({ previous: unsupported, checkedAt, update })).toBe(unsupported);
++  });
+ });
+ 
+ describe("resolveUsageLimitsAfterProbe", () => {
+diff --git a/packages/provider-core/src/server/usageLimits.ts b/packages/provider-core/src/server/usageLimits.ts
+--- a/packages/provider-core/src/server/usageLimits.ts
++++ b/packages/provider-core/src/server/usageLimits.ts
+@@ -124,11 +124,14 @@
+       changed = true;
+     }
+   }
+-  if (!changed && previous !== undefined) {
++  const unavailable = update.clearsProbeFailure
++    ? undefined
++    : previous === undefined
++      ? { reason: "probeFailed" as const }
++      : previous.unavailable;
++  if (!changed && previous !== undefined && unavailable === previous.unavailable) {
+     return previous;
+   }
+-  const unavailable =
+-    previous === undefined ? { reason: "probeFailed" as const } : previous.unavailable;
+   const limits = makeUsageLimits({ checkedAt: input.checkedAt, windows: merged.values() });
+   const probe = previous && probes.get(previous.windows);
+   probes.set(limits.windows, probe === undefined ? (previous ?? null) : probe);

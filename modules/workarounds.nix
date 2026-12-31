@@ -111,6 +111,12 @@ in
       cleanup = "run `morimori project remove sunbird`";
     };
 
+    t3code-setup-token-limits = {
+      upstream = "https://github.com/pingdotgg/t3code/pull/24128 or https://github.com/pingdotgg/t3code/pull/49552, whichever lands";
+      done = "the locked llm-agents ships a T3 Code release that shows Claude limits for CLAUDE_CODE_OAUTH_TOKEN accounts after a turn";
+      cleanup = "run `morimori project remove t3code`";
+    };
+
     tuned-ppd-no-turbo = {
       upstream = "https://github.com/redhat-performance/tuned/issues/876";
       done = "the locked tuned's PPD controller only reports no_turbo=1 as PerformanceDegraded=high-operating-temperature under the performance profile";
