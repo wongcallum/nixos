@@ -51,7 +51,7 @@ A host's `default.nix` imports features from `config.flake.modules.nixos` and ho
 
 ### Workarounds
 
-Every local workaround for an upstream problem (patches, overlays, `overrideAttrs`, pins, input overrides, forks, disabling a broken feature) has an entry in `modules/workarounds.nix`.
+Every local workaround for an upstream problem (patches, overlays, `overrideAttrs`, pins, input overrides, forks, disabling a broken feature) has an entry in `modules/workarounds.nix`. Patches count only if we're waiting on upstream: features we maintain ourselves (freesmlauncher, nix-output-monitor) get no entry.
 
 - **Adding:** set `upstream` (link or "not filed"), `done` (when it can be removed) and, only if deleting the marked code isn't enough, `cleanup`. Mark the code with `# workaround: <id>`. If `done` can be evaluated from locked inputs, add a `fixed` check against `pkgsFor <host>` or the raw input, never a host's `pkgs` (which includes the workaround).
 - **Checking:** `scripts/workarounds.sh` lists them by urgency. For `manual` ones, follow `.agents/skills/check-workarounds/SKILL.md`.
