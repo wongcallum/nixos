@@ -61,6 +61,8 @@ Every local workaround for an upstream problem (patches, overlays, `overrideAttr
 
 `patches/` is a morimori forest, read through `inputs.self.forest`. Change patches with the `morimori` CLI from the dev shell, not by hand: Nix refuses a project whose files don't match its manifest.
 
+After updating a patched input, run `scripts/sync-patches.sh`. The `forest` flake check fails while a project's base differs from the version Nix patches. Give a new project an entry in `forestPins` (`modules/flake/forest.nix`), unless the forest sets its version.
+
 ### nixpkgs patches
 
 Prefer cherry-picking an upstream fix: add its PR or commit to `scripts/patch-nixpkgs.sh` and run it locally. Use a local overlay only when that isn't possible.

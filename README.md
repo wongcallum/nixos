@@ -96,15 +96,20 @@ morimori clone {{project}} --path {{dir}} # commit on the series' branch, then:
 morimori export {{dir}}
 ```
 
-nix-monitored, nix-output-monitor, nixbot, Sunbird and T3 Code are pinned by `flake.lock`. If a patch stops applying after an update, move its project to the locked commit:
+Each project's patches must be based on the version that Nix patches, or the `forest` flake check fails. That version comes from `flake.lock` (for T3 Code, from `llm-agents`), except for Frigate, whose container image follows the forest. After updating the lock, sync the patches to it and Frigate to its newest release:
 
 ```bash
-morimori sync {{project}} --to {{rev}}
+nix flake update # or only some inputs
+scripts/sync-patches.sh # or only some projects, e.g. frigate
 ```
 
-FreesmLauncher is pinned in `flake.nix`, so sync its project first, then change the input to the same commit.
+The weekly `flake.lock` PR does the same. If a patch conflicts, the script puts the project's input back to the version locked in `HEAD`, continues with the rest and prints the path of a clone to fix. Holding back `llm-agents` also holds back Claude Code. To resolve a conflict, run the script locally, rebase in the clone as it says, then:
 
-Frigate's version comes from the forest, so `morimori sync frigate` updates both the patched files and the container image.
+```bash
+morimori export {{clone}} # from patches/
+nix flake update {{input}} # not for Frigate
+scripts/sync-patches.sh {{project}}
+```
 
 ## Patch nixpkgs
 
