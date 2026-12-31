@@ -5,10 +5,10 @@ set -euo pipefail
 nixpkgs_rev=$(nix flake metadata --json \
   | jq -er '.locks.nodes."unstable-upstream".locked.rev')
 
-# 17df2f40: xnviewmp desktop entry
+# b94b36cf: xnviewmp desktop entry
 # workaround: xnviewmp-desktop-entry
 ghcherry --target wongcallum/nixpkgs@patched \
   --first-hard-reset-to "NixOS/nixpkgs/$nixpkgs_rev" \
-  wongcallum/nixpkgs/17df2f40207d9d68bf8b45ca3d6eb67f9b6dff7e
+  wongcallum/nixpkgs/b94b36cf1ac33c90586340f749297f700be0964b
 
 nix flake update unstable
