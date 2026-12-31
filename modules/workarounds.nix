@@ -30,12 +30,6 @@ in
       fixed = (pkgsFor "liz") ? cliproxyapi;
     };
 
-    devenv-libgit2 = {
-      upstream = "not filed; nixpkgs-unstable's devenv 2.4.0 pins cachix/nix 2.35 which fails to compile nix-fetchers against unstable's libgit2";
-      done = "unstable's devenv moves past 2.4.0 and builds against unstable's libgit2";
-      fixed = lib.versionOlder "2.4.0" (pkgsFor "shama").devenv.version;
-    };
-
     frigate-llama-probe = {
       upstream = "not filed";
       done = "Frigate re-probes llama.cpp's model capabilities after a failed startup probe, instead of keeping defaults that leave thinking on";
@@ -50,12 +44,6 @@ in
     kdeconnect-no-bluetooth = {
       upstream = "https://bugs.kde.org/show_bug.cgi?id=513536";
       done = "the bug is fixed and the release with the fix reaches nixpkgs-unstable; 26.08 disabling the Bluetooth backend by default only hides it";
-    };
-
-    libvirtd-cloud-hypervisor = {
-      upstream = "not filed; nixos-26.05 marks cloud-hypervisor 53.1 insecure while libvirtd adds it to virtchd.path";
-      done = "liz's nixpkgs ships a cloud-hypervisor without knownVulnerabilities";
-      fixed = ((pkgsFor "liz").cloud-hypervisor.meta.knownVulnerabilities or [ ]) == [ ];
     };
 
     niri-3fg-drag = {

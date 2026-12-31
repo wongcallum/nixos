@@ -1,7 +1,7 @@
 url = "https://github.com/sunbird-tools/sunbird"
-base = "8b244ea554b77ad713a2d1047db311f2c3a0c103"
+base = "b0b1c56af6d7c29420aead0377376f0e408c689f"
 track = "manual"
-patched = "sha256:7acd3d190379aa8d0058d8686aa4aaab3145776b27a5493f66377679e80f4358"
+patched = "sha256:9830962709de08ccf8bbe5ccdf392dad42a15a48e743aa4f8571c67b970c9804"
 
 [[series]]
 name = "window-background"

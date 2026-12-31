@@ -10,7 +10,7 @@ Linux Wayland.
 diff --git a/crates/runtime-desktop/src/lib.rs b/crates/runtime-desktop/src/lib.rs
 --- a/crates/runtime-desktop/src/lib.rs
 +++ b/crates/runtime-desktop/src/lib.rs
-@@ -168,6 +168,7 @@
+@@ -169,6 +169,7 @@
  mod voice_join;
  #[cfg(all(target_os = "linux", x86_desktop))] mod wheel;
  #[cfg(all(target_os = "linux", x86_desktop))] mod window_track;
@@ -18,7 +18,7 @@ diff --git a/crates/runtime-desktop/src/lib.rs b/crates/runtime-desktop/src/lib.
  
  use std::{
     collections::HashMap,
-@@ -733,6 +734,8 @@
+@@ -737,6 +738,8 @@
     feature("gpui_theme", || gpui_theme::install(&image, &ix));
     feature("element_rules", || elements::install(&image, &ix));
     feature("window_frames", || frames::install(&ix));
@@ -30,7 +30,7 @@ diff --git a/crates/runtime-desktop/src/lib.rs b/crates/runtime-desktop/src/lib.
 diff --git a/crates/runtime-desktop/src/mana_theme.rs b/crates/runtime-desktop/src/mana_theme.rs
 --- a/crates/runtime-desktop/src/mana_theme.rs
 +++ b/crates/runtime-desktop/src/mana_theme.rs
-@@ -1011,6 +1011,12 @@
+@@ -1024,6 +1024,12 @@
        source,
        state.home.as_deref(),
     );
@@ -251,7 +251,7 @@ new file mode 100644
 diff --git a/crates/runtime/phoenix.d.ts b/crates/runtime/phoenix.d.ts
 --- a/crates/runtime/phoenix.d.ts
 +++ b/crates/runtime/phoenix.d.ts
-@@ -1209,6 +1209,9 @@
+@@ -1265,6 +1265,9 @@
    /// in a `.theme.css` or `.theme.json` file. Phones also take Vendetta and Bunny themes and
    /// color every slot a file names, but no `--radius-scale`. Unloading the plugin that applied one
    /// brings back Discord's colors.
@@ -273,7 +273,7 @@ diff --git a/crates/sigs/src/locate.rs b/crates/sigs/src/locate.rs
  
  #[cfg(desktop_locators)]
  pub mod gpui;
-@@ -1534,6 +1536,18 @@
+@@ -1578,6 +1580,18 @@
        },
     },
     #[cfg(desktop_locators)]
