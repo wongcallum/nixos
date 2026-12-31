@@ -1,6 +1,6 @@
 {
   flake.modules.nixos.libvirt =
-    { lib, pkgs, ... }:
+    { pkgs, ... }:
     {
       programs.virt-manager.enable = true;
 
@@ -12,10 +12,6 @@
           vhostUserPackages = [ pkgs.virtiofsd ];
         };
       };
-
-      # workaround: libvirtd-cloud-hypervisor
-      # nixos-26.05 marks cloud-hypervisor 53.1 insecure; we only use qemu_kvm.
-      systemd.services.virtchd.path = lib.mkForce [ ];
 
       environment.systemPackages = [ pkgs.dnsmasq ];
     };
