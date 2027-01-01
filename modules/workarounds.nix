@@ -102,7 +102,7 @@ in
     t3code-setup-token-limits = {
       upstream = "https://github.com/pingdotgg/t3code/pull/24128 or https://github.com/pingdotgg/t3code/pull/49552, whichever lands";
       done = "the locked llm-agents ships a T3 Code release that shows Claude limits for CLAUDE_CODE_OAUTH_TOKEN accounts after a turn";
-      cleanup = "run `morimori project remove t3code`";
+      cleanup = "run `morimori series remove t3code setup-token-limits`, keep the match-token-accounts series and its overlay";
     };
 
     tuned-ppd-no-turbo = {

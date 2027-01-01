@@ -1,0 +1,111 @@
+From: Callum Wong <mail@callumwong.com>
+Date: Fri, 1 Jan 2027 03:39:03 +0000
+Subject: Hide limit notices for accounts another environment shows
+
+An environment that has not read its limits yet showed a notice even when another environment already showed the same account.
+---
+diff --git a/packages/shared/src/usageLimits.test.ts b/packages/shared/src/usageLimits.test.ts
+--- a/packages/shared/src/usageLimits.test.ts
++++ b/packages/shared/src/usageLimits.test.ts
+@@ -1365,3 +1365,38 @@
+     expect(collectLimitNotices(presentations)).toHaveLength(notices);
+   });
+ });
++
++describe("failed reads of a shared account", () => {
++  const environment = (label: string, email: string | undefined, read: boolean) => ({
++    entry: { target: { label } },
++    serverConfig: {
++      providers: [
++        provider({
++          auth: { status: "authenticated", ...(email ? { email } : {}) },
++          usageLimits: {
++            checkedAt: "2026-09-03T11:00:00.000Z",
++            windows: read ? [window] : [],
++            ...(read ? {} : { unavailable: { reason: "probeFailed", message: "Not read yet." } }),
++          },
++        }),
++      ],
++    },
++  });
++  const notices = (laptop: string | undefined, server: string | undefined, read = true) =>
++    collectLimitNotices(
++      new Map([
++        [EnvironmentId.make("env-a"), environment("Laptop", laptop, false)],
++        [EnvironmentId.make("env-b"), environment("Server", server, read)],
++      ]),
++    );
++
++  it("gives no notice while another environment shows the account", () => {
++    expect(notices("me@example.com", "Me@example.com")).toEqual([]);
++  });
++
++  it("keeps the notice for another account, an unknown one, or one shown nowhere", () => {
++    expect(notices("me@example.com", "you@example.com")).toHaveLength(1);
++    expect(notices(undefined, undefined)).toHaveLength(1);
++    expect(notices("me@example.com", "me@example.com", false)).toHaveLength(2);
++  });
++});
+diff --git a/packages/shared/src/usageLimits.ts b/packages/shared/src/usageLimits.ts
+--- a/packages/shared/src/usageLimits.ts
++++ b/packages/shared/src/usageLimits.ts
+@@ -566,11 +566,11 @@
+   return [...accounts.values()];
+ }
+ 
+-/** Hub accounts whose read failed and that no other report shows as a row, with their names. */
+-export function unshownFailedHubAccounts(
++/** Keys of the accounts that some report shows as a row. */
++function shownLimitRows(
+   presentations: LimitPresentations,
+-): ReadonlyMap<UsageLimitSourceAccount, string> {
+-  const resolveKey = limitAccountKeyResolver(presentations);
++  resolveKey: ReturnType<typeof limitAccountKeyResolver>,
++): Set<string> {
+   const shownRows = new Set<string>();
+   for (const [environmentId, presentation] of presentations) {
+     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
+@@ -586,6 +586,15 @@
+       }
+     }
+   }
++  return shownRows;
++}
++
++/** Hub accounts whose read failed and that no other report shows as a row, with their names. */
++export function unshownFailedHubAccounts(
++  presentations: LimitPresentations,
++): ReadonlyMap<UsageLimitSourceAccount, string> {
++  const resolveKey = limitAccountKeyResolver(presentations);
++  const shownRows = shownLimitRows(presentations, resolveKey);
+   const failed = new Map<UsageLimitSourceAccount, string>();
+   for (const [environmentId, presentation] of presentations) {
+     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
+@@ -968,9 +977,11 @@
+   const label = (environmentLabel: string, subject: string) =>
+     presentations.size > 1 ? `${environmentLabel} · ${subject}` : subject;
+   const notices = new Set<string>();
+-  // A failed hub read needs no notice when another report already shows the account's row.
++  // A failed read needs no notice when another report already shows the account's row.
+   const failedAccounts = unshownFailedHubAccounts(presentations);
+-  for (const presentation of presentations.values()) {
++  const resolveKey = limitAccountKeyResolver(presentations);
++  const shownRows = shownLimitRows(presentations, resolveKey);
++  for (const [environmentId, presentation] of presentations) {
+     const environmentLabel = presentation.entry.target.label;
+     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
+       const limits = provider.usageLimits;
+@@ -982,6 +993,13 @@
+       ) {
+         continue;
+       }
++      if (
++        limits?.unavailable?.reason === "probeFailed" &&
++        !limits.needsUsageAccess &&
++        shownRows.has(nativeRowKey(resolveKey, environmentId, provider))
++      ) {
++        continue;
++      }
+       const notice = limits ? limitsNotice(limits, copy) : null;
+       const name = provider.displayName?.trim() || String(provider.driver);
+       if (notice) notices.add(`${label(environmentLabel, name)}: ${notice}`);
