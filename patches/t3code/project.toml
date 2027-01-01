@@ -2,7 +2,10 @@ url = "https://github.com/pingdotgg/t3code"
 base = "54edf6af83e72fefa86c2977afdd762b9075101c"
 label = "v0.1.18"
 track = "manual"
-patched = "sha256:411f04fe1bf033b0edc41aacf1a2e79a97fd7975bbd60b3a8d9f2d0b3f04dba3"
+patched = "sha256:e66f5f1ad55a40e3e10f53a28431b8c88b2535a56ef1fd2c1072a042adbd7f00"
 
 [[series]]
 name = "setup-token-limits"
+
+[[series]]
+name = "match-token-accounts"

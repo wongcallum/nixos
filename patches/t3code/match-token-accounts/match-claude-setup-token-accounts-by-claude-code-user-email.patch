@@ -1,0 +1,90 @@
+From: Callum Wong <mail@callumwong.com>
+Date: Fri, 1 Jan 2027 03:39:03 +0000
+Subject: Match Claude setup-token accounts by CLAUDE_CODE_USER_EMAIL
+
+Claude Code reports no account details for a setup token, so T3 Code cannot tell that two environments share an account. Use the email set in CLAUDE_CODE_USER_EMAIL for those tokens.
+---
+diff --git a/apps/server/src/provider/ClaudeCapabilitiesProbe.test.ts b/apps/server/src/provider/ClaudeCapabilitiesProbe.test.ts
+--- a/apps/server/src/provider/ClaudeCapabilitiesProbe.test.ts
++++ b/apps/server/src/provider/ClaudeCapabilitiesProbe.test.ts
+@@ -354,3 +354,39 @@
+     assert.isTrue(dropped);
+   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+ );
++
++it.effect("takes a setup token's email from the environment, and no other login's", () =>
++  Effect.gen(function* () {
++    const fileSystem = yield* FileSystem.FileSystem;
++    const workspace = yield* fileSystem.makeTempDirectoryScoped();
++    const probedEmail = Effect.fn(function* (
++      name: string,
++      account: Record<string, string>,
++      email: string,
++    ) {
++      const binaryPath = yield* writeFakeClaudeCli(
++        workspace,
++        name,
++        makeFakeClaudeCliSource({ initialize: { account } }),
++      );
++      const capabilities = yield* probeClaudeCapabilities(
++        yield* decodeClaudeSettings({ binaryPath }),
++        { PATH: hostPath, CLAUDE_CODE_USER_EMAIL: email },
++        workspace,
++      );
++      return capabilities.email;
++    });
++    const setupToken = { tokenSource: "CLAUDE_CODE_OAUTH_TOKEN" };
++
++    assert.equal(yield* probedEmail("token", setupToken, " me@example.com "), "me@example.com");
++    assert.equal(yield* probedEmail("blank", setupToken, " "), undefined);
++    assert.equal(
++      yield* probedEmail("reported", { ...setupToken, email: "cli@example.com" }, "me@example.com"),
++      "cli@example.com",
++    );
++    assert.equal(
++      yield* probedEmail("login", { tokenSource: "claude.ai" }, "me@example.com"),
++      undefined,
++    );
++  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
++);
+diff --git a/apps/server/src/provider/ClaudeProvider.ts b/apps/server/src/provider/ClaudeProvider.ts
+--- a/apps/server/src/provider/ClaudeProvider.ts
++++ b/apps/server/src/provider/ClaudeProvider.ts
+@@ -681,7 +681,13 @@
+           }),
+         });
+         const init = await q.initializationResult();
+-        return { q, init, graceMs, launchBaseUrl: launchAuthEnv.ANTHROPIC_BASE_URL };
++        return {
++          q,
++          init,
++          graceMs,
++          launchBaseUrl: launchAuthEnv.ANTHROPIC_BASE_URL,
++          environmentEmail: claudeEnvironment.CLAUDE_CODE_USER_EMAIL?.trim() || undefined,
++        };
+       },
+       catch: (cause) => new ClaudeCapabilitiesProbeSdkError({ operation: "initialize", cause }),
+     });
+@@ -689,7 +695,7 @@
+     Effect.timeout(
+       resolveProviderProbeTimeoutMs("claude", CAPABILITIES_PROBE_TIMEOUT_MS, environment),
+     ),
+-    Effect.flatMap(({ q, init, graceMs, launchBaseUrl }) =>
++    Effect.flatMap(({ q, init, graceMs, launchBaseUrl, environmentEmail }) =>
+       Effect.gen(function* () {
+         // Usage has its own deadline so a slow optional request cannot discard initialization.
+         // Only the rate limits are read, so skip the local transcript scan that fills
+@@ -740,8 +746,12 @@
+               readonly apiProvider?: string;
+             }
+           | undefined;
++        // Claude Code reports no email for a setup token, so take the one the user set beside it.
++        const setupTokenEmail = account?.tokenSource?.startsWith("CLAUDE_CODE_OAUTH_TOKEN")
++          ? environmentEmail
++          : undefined;
+         return {
+-          email: account?.email,
++          email: account?.email ?? setupTokenEmail,
+           subscriptionType: account?.subscriptionType,
+           tokenSource: account?.tokenSource,
+           apiKeySource: account?.apiKeySource,
